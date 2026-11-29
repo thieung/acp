@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Bot homes get AgentKit skills without the rest of AgentKit. `bot-homes.json` in the control
+  plane registers homes that are not git repos, such as Orca's `~/.orca/bots/<bot>/`
+  (`acp bots add --discover ~/.orca/bots --apply`; a folder counts when it has a `bot.json`, whose
+  `agent` picks Claude Code or Codex). acp installs the kit once with `ak kit init` into
+  `runtime/bot-skills/<kit>-<channel>/` at the channel's pin and puts the selected `ak-*` skills
+  into each home's `skills/`: a real folder per skill with a copy of `SKILL.md` (Orca links only
+  real folders, and Codex skips a symlinked `SKILL.md`), the skill's other files linked into the
+  source, and a `.acp-bot-skill.json` marker. Hooks, rules, agents and settings stay in the source
+  folder. `acp bots sync` refreshes copies, removes skills the selection dropped and reports
+  anything acp did not make instead of touching it; `acp sync --all` and `acp upgrade` include it,
+  and `acp status`, `acp doctor`, `acp scan` (`bot_source_outdated`, `bot_links_drift`,
+  `bot_link_blocked`, `bot_home_invalid`) and the dashboard report bot homes.
 - Skill presets for AgentKit skills. `acp skills set <id> --preset minimal,pr` installs short,
   combinable lists instead of a whole kit: `minimal` (brainstorm, plan, cook, test, git, fix,
   debug, scout, vault) and `continuity` (journal, handoff, watzup, sumup) for any kit; `pr`,

@@ -35,6 +35,7 @@ var Codes = []string{
 	"hook_target_missing", "hook_duplicate", "acp_hook_missing", "acp_hook_legacy", "acp_hook_stale",
 	"mcp_command_missing", "global_skill_drift", "skill_link_broken", "skill_dir_without_skill_md",
 	"skill_copy_drift",
+	"bot_source_outdated", "bot_links_drift", "bot_link_blocked", "bot_home_invalid",
 	"check_timed_out", "check_failed",
 }
 
@@ -61,7 +62,7 @@ type Fix struct {
 var FixKinds = map[string]string{
 	"link": "link", "sync": "sync", "adopt": "sync", "add": "add", "global": "global",
 	"hooks.install": "hooks", "skills.set": "skills set", "kit.add": "kit add",
-	"setup.install-ak": "setup install-ak", "upgrade": "upgrade",
+	"setup.install-ak": "setup install-ak", "upgrade": "upgrade", "bots": "bots sync",
 }
 
 // argv is the command line without "acp"; preview is the variant that changes nothing.
@@ -79,6 +80,8 @@ func (f *Fix) argv(preview bool) []string {
 		cmd, dry = append([]string{"add"}, f.Args...), []string{"--dry-run"}
 	case "global":
 		cmd, dry = []string{"global"}, []string{"--check"}
+	case "bots":
+		cmd, dry = []string{"bots", "sync"}, []string{"--dry-run"}
 	case "hooks.install":
 		cmd, dry = []string{"hooks", "install"}, []string{"--dry-run"}
 	case "skills.set":

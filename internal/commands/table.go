@@ -22,6 +22,7 @@ const overview = `acp: see and sync agent skills across your projects.
   acp activity             repos with Claude/Codex sessions in the last 30 days
   acp global [--check]     link personal skills from global-skills.json into user homes
   acp hooks [install|uninstall]  link worktrees automatically at session start
+  acp bots [sync|add|remove]  AgentKit skills only for bot homes (Orca bots); add/remove preview until --apply
   acp doctor               like status, but exits 1 when anything needs a sync
   acp skills list|set ID   show or change a project's skills (set previews until --apply)
   acp kit add|remove ID    give a project AgentKit, add or remove another kit (previews until --apply)
@@ -103,6 +104,15 @@ func init() {
 				{name: "min", kind: intFlag, def: "2", help: "hide repos with fewer sessions"}}, run: cmdActivity},
 		{name: "global", help: "link global personal skills",
 			flags: []flagSpec{{name: "check", kind: boolFlag, help: "write nothing; exit 1 if links are missing"}, verbose}, run: cmdGlobal},
+		{name: "bots", help: "AgentKit skills (only) for bot homes such as Orca's ~/.orca/bots", action: true,
+			pos: []posSpec{{name: "action", optional: true, def: "status", choices: []string{"status", "sync", "add", "remove"}},
+				{name: "paths", many: true, help: "add, remove: bot home folders (each has a bot.json)"}},
+			flags: []flagSpec{
+				{name: "discover", kind: listFlag, meta: "DIR", help: "add, remove: a folder whose subfolders with a bot.json are bot homes (repeatable)"},
+				{name: "preset", kind: strFlag, meta: "LIST", help: "add: AgentKit skills every bot gets: all, presets such as minimal,pr"},
+				{name: "apply", kind: boolFlag, help: "add, remove: write bot-homes.json and sync; default is a preview"},
+				{name: "dry-run", kind: boolFlag, help: "sync: show what would change; change nothing"},
+				{name: "offline", kind: boolFlag, help: "sync: skip AgentKit; only links"}, verbose}, run: cmdBots},
 		{name: "hooks", help: "session-start hooks that link worktrees", action: true,
 			pos: []posSpec{{name: "action", optional: true, def: "status", choices: []string{"status", "install", "uninstall"}}},
 			flags: []flagSpec{dryRun,

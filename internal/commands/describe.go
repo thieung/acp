@@ -37,6 +37,13 @@ var contracts = []contract{
 		preview: "default; dry run until --yes", confirm: "--yes"},
 	{name: "activity", summary: "recent Claude/Codex sessions per repo"},
 	{name: "global", summary: "link global personal skills into user homes", mutation: true, risk: "low", preview: "--check"},
+	{name: "bots", summary: "bot homes from bot-homes.json (Orca bots): source install, ak-* skill links per home"},
+	{name: "bots sync", summary: "install or refresh the bot skills source (AgentKit skills only) and link ak-* skills " +
+		"into each bot home's skills folder", mutation: true, risk: "low", preview: "--dry-run", network: true},
+	{name: "bots add", summary: "register bot homes or a --discover folder in bot-homes.json, then sync",
+		mutation: true, risk: "low", preview: "default; preview until --apply", confirm: "--apply", network: true},
+	{name: "bots remove", summary: "unregister bot homes or a --discover folder and remove acp's links from them",
+		mutation: true, risk: "low", preview: "default; preview until --apply", confirm: "--apply"},
 	{name: "hooks", summary: "session-start hooks that link worktrees", mutation: true, risk: "low",
 		preview: "--dry-run (or the status action)"},
 	{name: "skills list", summary: "a project's AgentKit and personal skills with their catalogs"},

@@ -386,6 +386,47 @@
       "ignore": "Có thể có vấn đề ở phần này mà bạn chưa thấy.",
       "todo": "Quét lại. Nếu lỗi lặp lại, báo lỗi kèm dòng này để acp được sửa.",
       "glossary": []
+    },
+    "bot_source_outdated": {
+      "title": "Bản nguồn skill AgentKit cho bot chưa đúng phiên bản đã chọn",
+      "what": "Bản cài nguồn kit {kit} cho {target}, nơi các bot lấy skill ak-*, đang ở {installed}, còn phiên bản đã chọn là {pin}.",
+      "why": "Mọi bot đều lấy skill từ bản nguồn này; nó cũ thì bot dùng skill cũ hoặc thiếu skill.",
+      "ignore": "Các bot giữ skill của phiên bản cũ, hoặc chưa có skill nào nếu bản nguồn chưa được cài.",
+      "todo": "Xem trước bằng lệnh bên dưới, rồi chạy acp bots sync.",
+      "glossary": [
+        "AgentKit",
+        "skill"
+      ]
+    },
+    "bot_links_drift": {
+      "title": "Skill AgentKit của bot {bot} chưa khớp với bot-homes.json",
+      "what": "Thư mục skills của bot {bot} ({home}) cần {count} thay đổi: {missing} skill ak-* còn thiếu, {outdated} skill cần làm mới theo bản nguồn và {stale} skill acp đã đặt nhưng không còn được chọn.",
+      "why": "Bot chỉ thấy skill có trong thư mục skills của nó; lệch thì bot thiếu, thừa hoặc dùng skill cũ.",
+      "ignore": "Bot {bot} không có đúng các skill ak-* đã chọn.",
+      "todo": "Xem trước bằng lệnh bên dưới, rồi chạy acp bots sync.",
+      "glossary": [
+        "skill"
+      ]
+    },
+    "bot_link_blocked": {
+      "title": "Một thư mục khác đang giữ chỗ của skill {skill} trong bot {bot}",
+      "what": "{path} có thứ acp không tạo ra (thư mục hay liên kết của người khác, hoặc SKILL.md đã bị sửa tay), nên acp không đặt skill {skill} của AgentKit vào đó.",
+      "why": "acp không xóa hay ghi đè thứ nó không tạo ra; có thể đây là bản bạn tự sửa.",
+      "ignore": "Bot {bot} dùng bản đang có ở đó thay cho skill {skill} của AgentKit.",
+      "todo": "Nếu không cần bản đó nữa, đổi tên hoặc chuyển nó ra chỗ khác rồi chạy acp bots sync; nếu cần giữ, thêm {skill} vào agentkit.exclude trong bot-homes.json.",
+      "glossary": [
+        "skill"
+      ]
+    },
+    "bot_home_invalid": {
+      "title": "Một bot home trong bot-homes.json không dùng được",
+      "what": "{home}: {problem}.",
+      "why": "acp chỉ đặt skill vào thư mục có bot.json với agent claude hoặc codex, và không ghi qua liên kết tượng trưng.",
+      "ignore": "Bot này không nhận skill AgentKit nào từ acp.",
+      "todo": "Sửa thư mục hoặc bot.json, hoặc bỏ đăng ký bằng acp bots remove <thư mục> --apply.",
+      "glossary": [
+        "skill"
+      ]
     }
   },
   "glossary": {

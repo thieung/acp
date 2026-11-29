@@ -163,7 +163,17 @@ func cmdStatus(e *Env, a *Args) (int, error) {
 		}
 		e.Printf("%s\n", e.Paint("2", "\nfix: acp sync --all"))
 	}
-	if a.cmd.name == "doctor" && len(notes) > 0 {
+	botsHealthy := true
+	if r, err := botReport(root); err != nil {
+		return 0, err
+	} else if r.Config.Present {
+		e.Set("bot_homes", r.Object(root))
+		botsHealthy = r.Healthy()
+		e.Printf("\n")
+		printBotNotes(e, printBotTable(e, root, r), a.Bool("verbose"))
+	}
+	e.Set("healthy", len(notes) == 0 && botsHealthy)
+	if a.cmd.name == "doctor" && (len(notes) > 0 || !botsHealthy) {
 		return 1, nil
 	}
 	return 0, nil

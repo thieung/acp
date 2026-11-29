@@ -108,6 +108,9 @@ var kinds = map[string]kind{
 	"global.preview": {argv: fixed("global", "--check")},
 	"global.apply":   {mutation: true, preview: "global.preview", argv: fixed("global")},
 
+	"bots.preview": {argv: fixed("bots", "sync", "--dry-run")},
+	"bots.apply":   {mutation: true, preview: "bots.preview", argv: fixed("bots", "sync")},
+
 	"hooks.install.preview":   {argv: fixed("hooks", "install", "--dry-run")},
 	"hooks.install":           {mutation: true, preview: "hooks.install.preview", argv: fixed("hooks", "install")},
 	"hooks.uninstall.preview": {argv: fixed("hooks", "uninstall", "--dry-run")},

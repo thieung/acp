@@ -91,6 +91,7 @@
     adopt: (a) => ({ preview: 'adopt.preview', apply: 'adopt', args: { id: a[0] } }),
     add: (a) => ({ preview: 'add.preview', apply: 'add', args: { path: a[0] } }),
     global: () => ({ preview: 'global.preview', apply: 'global.apply', args: {} }),
+    bots: () => ({ preview: 'bots.preview', apply: 'bots.apply', args: {} }),
     'hooks.install': () => ({ preview: 'hooks.install.preview', apply: 'hooks.install', args: {} }),
     'setup.install-ak': () => ({ preview: 'setup.install-ak.preview', apply: 'setup.install-ak', args: {} }),
     upgrade: (a) => {
