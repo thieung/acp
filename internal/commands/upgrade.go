@@ -76,6 +76,15 @@ func cmdUpgrade(e *Env, a *Args) (int, error) {
 			}
 		}
 	}
+	// The bot skills source is pinned like a project; without it the pin could drop its kit.
+	bots, err := core.ReadBotConfig(root)
+	if err != nil {
+		return 0, err
+	}
+	botsHere := bots.Present && len(bots.Problems) == 0 && bots.Channel == channel
+	if botsHere {
+		kitSet[bots.Kit] = true
+	}
 	if k := a.Str("kit"); k != "" {
 		if !core.ValidName(k) {
 			return 0, usageErr("invalid kit name %q", k)
@@ -170,7 +179,15 @@ func cmdUpgrade(e *Env, a *Args) (int, error) {
 			todo = append(todo, p)
 		}
 	}
-	if syncProjects(e, root, todo, core.SyncOpts{Native: true}) {
+	failed := syncProjects(e, root, todo, core.SyncOpts{Native: true})
+	if botsHere && (a.Str("kit") == "" || a.Str("kit") == bots.Kit) {
+		botFailed, err := runBotSync(e, root, core.BotSyncOpts{Native: true}, true)
+		if err != nil {
+			return 0, err
+		}
+		failed = failed || botFailed
+	}
+	if failed {
 		return 1, nil
 	}
 	return 0, nil

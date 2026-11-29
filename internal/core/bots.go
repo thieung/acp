@@ -1,0 +1,545 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Bot homes are agent homes that are not git repos, such as Orca's ~/.orca/bots/<bot>/. They get
+// AgentKit skills only: acp installs the kit once into a source folder under its runtime folder and
+// puts the selected ak-* skills into <home>/skills/, where the bot's host loads them (Orca links each
+// one into the home's .claude/skills and .agents/skills). Hooks, rules, agents and settings stay in
+// the source folder, which no agent runs in.
+
+// BotHomesFile registers bot homes: bot-homes.json in the control plane.
+func (r *Root) BotHomesFile() string { return filepath.Join(r.Dir, "bot-homes.json") }
+
+// BotSkills holds one AgentKit source install per kit and channel. Every skill folder acp makes in a
+// bot home names its source inside it, which is how acp tells its skills from anything else.
+func (r *Root) BotSkills() string { return filepath.Join(r.Dir, "runtime", "bot-skills") }
+
+// BotSource is the folder `ak kit init` runs in for a kit and channel.
+func (r *Root) BotSource(kit, channel string) string {
+	return filepath.Join(r.BotSkills(), kit+"-"+channel)
+}
+
+// DefaultBotDiscover is where Orca keeps its bots.
+const DefaultBotDiscover = "~/.orca/bots"
+
+// BotConfig is bot-homes.json:
+//
+//	{"schemaVersion": 1,
+//	 "agentkit": {"kit": "engineer", "channel": "beta", "skills": "all", "exclude": []},
+//	 "discover": ["~/.orca/bots"], "homes": [], "skip": []}
+//
+// discover lists folders whose subfolders with a bot.json are bot homes; homes lists more homes;
+// skip lists homes (paths or folder names) discover must leave out. skills is "all", comma-separated
+// presets such as "minimal,pr", or a list of skill names.
+type BotConfig struct {
+	Present  bool // the file exists
+	Object   *Object
+	Kit      string
+	Channel  string
+	All      bool
+	Skills   []string
+	Exclude  []string
+	Discover []string
+	Homes    []string
+	Skip     []string
+	Problems []string // invalid settings; acp leaves bot homes alone while there are any
+}
+
+// ReadBotConfig reads bot-homes.json; a missing file is an empty, not present config.
+func ReadBotConfig(r *Root) (*BotConfig, error) {
+	o, err := ReadObjectOr(r.BotHomesFile())
+	if err != nil {
+		return nil, err
+	}
+	return ParseBotConfig(o, Exists(r.BotHomesFile())), nil
+}
+
+// ParseBotConfig reads a bot-homes.json object.
+func ParseBotConfig(o *Object, present bool) *BotConfig {
+	c := &BotConfig{Present: present, Object: o, All: true}
+	ak := o.Object("agentkit")
+	c.Kit, c.Channel = ak.StringOr("kit", "engineer"), ak.StringOr("channel", "beta")
+	if !ValidName(c.Kit) {
+		c.Problems = append(c.Problems, fmt.Sprintf("agentkit.kit %q is not a valid kit name", c.Kit))
+	}
+	if c.Channel != "beta" && c.Channel != "stable" {
+		c.Problems = append(c.Problems, fmt.Sprintf("agentkit.channel %q is not beta or stable", c.Channel))
+	}
+	if v, ok := ak.Get("skills"); ok {
+		switch s := v.(type) {
+		case string:
+			all, list, err := ResolvePresets(s, c.Kit)
+			if err != nil {
+				c.Problems = append(c.Problems, "agentkit.skills: "+err.Error())
+			}
+			c.All, c.Skills = all, list
+		case []any:
+			c.All, c.Skills = false, StringList(s)
+		default:
+			c.Problems = append(c.Problems, "agentkit.skills must be \"all\", presets or a list of skill names")
+		}
+	}
+	c.Exclude = ak.Strings("exclude")
+	if o.Has("discover") {
+		c.Discover = o.Strings("discover")
+	}
+	c.Homes, c.Skip = o.Strings("homes"), o.Strings("skip")
+	return c
+}
+
+// ExpandHome turns a leading ~/ into the home folder and makes the path absolute.
+func ExpandHome(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		p = filepath.Join(HomeDir(), strings.TrimPrefix(p, "~"))
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	return filepath.Clean(p)
+}
+
+// TildePath writes a path inside the home folder as ~/..., the form bot-homes.json keeps.
+func TildePath(p string) string {
+	home := filepath.Clean(HomeDir())
+	if p == home {
+		return "~"
+	}
+	if Within(p, home) {
+		return "~/" + filepath.ToSlash(strings.TrimPrefix(p, home+string(filepath.Separator)))
+	}
+	return p
+}
+
+// BotHome is one registered bot home.
+type BotHome struct {
+	Path     string // absolute
+	Name     string // bot.json "name", else the folder name
+	Agent    string // bot.json "agent"
+	Runtime  string // claude or codex; "" when the agent is not one acp links skills for
+	Explicit bool   // listed in homes rather than discovered
+	Problem  string // why acp leaves this home alone
+}
+
+// Folder is where the bot's host loads its own skills.
+func (h BotHome) Folder() string { return filepath.Join(h.Path, "skills") }
+
+// IsBotHome reports whether a folder has a bot.json (Orca writes one in every bot home).
+func IsBotHome(dir string) bool { return isFile(filepath.Join(dir, "bot.json")) }
+
+// readBotHome fills a home's name, agent and runtime from its bot.json.
+func readBotHome(path string, explicit bool) BotHome {
+	h := BotHome{Path: path, Name: filepath.Base(path), Explicit: explicit}
+	switch {
+	case !isDir(path):
+		h.Problem = "the folder does not exist"
+		return h
+	case !IsBotHome(path):
+		h.Problem = "no bot.json; not a bot home"
+		return h
+	}
+	o, err := ReadObject(filepath.Join(path, "bot.json"))
+	if err != nil {
+		h.Problem = fmt.Sprintf("bot.json is unreadable: %v", err)
+		return h
+	}
+	if n := o.String("name"); n != "" {
+		h.Name = n
+	}
+	h.Agent = o.String("agent")
+	switch h.Agent {
+	case "claude", "codex":
+		h.Runtime = h.Agent
+	default:
+		h.Problem = fmt.Sprintf("bot.json agent %q is not claude or codex", h.Agent)
+	}
+	return h
+}
+
+// BotHomes lists the homes the config registers: each discovered home, then each listed one, once
+// per real folder, minus the skipped ones.
+func (c *BotConfig) BotHomes() []BotHome {
+	skip := map[string]bool{}
+	for _, s := range c.Skip {
+		if strings.ContainsRune(s, '/') || strings.HasPrefix(s, "~") {
+			skip[resolvePath(ExpandHome(s))] = true
+		} else {
+			skip[s] = true
+		}
+	}
+	seen := map[string]bool{}
+	var out []BotHome
+	add := func(path string, explicit bool) {
+		key := resolvePath(path)
+		if seen[key] || (!explicit && (skip[key] || skip[filepath.Base(path)])) {
+			return
+		}
+		seen[key] = true
+		out = append(out, readBotHome(path, explicit))
+	}
+	for _, d := range c.Discover {
+		dir := ExpandHome(d)
+		for _, name := range sortedNames(dir) {
+			p := filepath.Join(dir, name)
+			if strings.HasPrefix(name, ".") || !isRealDir(p) || !IsBotHome(p) {
+				continue
+			}
+			add(p, false)
+		}
+	}
+	for _, p := range c.Homes {
+		add(ExpandHome(p), true)
+	}
+	return out
+}
+
+// BotTargets are the AgentKit targets the homes need, in TargetNames order.
+func BotTargets(homes []BotHome) []string {
+	need := map[string]bool{}
+	for _, h := range homes {
+		if h.Problem == "" {
+			need[h.Runtime] = true
+		}
+	}
+	var out []string
+	for _, t := range TargetNames {
+		if need[Targets[t]] {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// SyncBotSource installs or refreshes the configured kit in the bot source folder, for each target
+// at the channel's pin. The whole kit is installed; the selection applies to the links.
+func (e *Engine) SyncBotSource(ctx context.Context, c *BotConfig, targets []string, log *Log, dry bool) {
+	pin := e.Root.PinnedVersion(c.Channel, c.Kit)
+	if pin == "" {
+		log.Issue("no %s/%s pin in agentkit-releases.lock.json; run `acp upgrade`", c.Channel, c.Kit)
+		log.Fact("pin_missing", c.Channel+"/"+c.Kit)
+		return
+	}
+	src := e.Root.BotSource(c.Kit, c.Channel)
+	if !dry {
+		if err := os.MkdirAll(src, 0o755); err != nil {
+			log.Issue("cannot create %s: %v", src, err)
+			return
+		}
+	}
+	ak := &akBin{}
+	k := KitSpec{Name: c.Kit, All: true, Primary: true}
+	for _, target := range targets {
+		e.syncKit(ctx, k, c.Channel, pin, src, target, ak, log, dry)
+	}
+}
+
+// BotSourceState is one target of the source install.
+type BotSourceState struct {
+	Target, Installed, Pin string
+	OK                     bool
+}
+
+// BotSourceStatus reads the source install for each target without changing anything.
+func (e *Engine) BotSourceStatus(c *BotConfig, targets []string) []BotSourceState {
+	pin := e.Root.PinnedVersion(c.Channel, c.Kit)
+	src := e.Root.BotSource(c.Kit, c.Channel)
+	var out []BotSourceState
+	for _, t := range targets {
+		have := InstalledVersion(InstallManifest(src, t, c.Kit))
+		ok := pin != "" && have == pin && len(MissingKitFiles(src, t, c.Kit)) == 0
+		out = append(out, BotSourceState{Target: t, Installed: have, Pin: pin, OK: ok})
+	}
+	return out
+}
+
+// BotHomeState is what one link pass found in a home.
+type BotHomeState struct {
+	Home     BotHome
+	Wanted   int      // ak-* skills the selection gives this home
+	Linked   int      // of those, in place and current before the pass
+	Missing  []string // wanted and absent
+	Outdated []string // acp's skill folders the source changed since (or old links acp made)
+	Stale    []string // acp's skill folders the selection no longer wants
+	Blocked  []string // wanted names held by something acp did not make
+}
+
+// OK reports a home with nothing to change and nothing in the way.
+func (s *BotHomeState) OK() bool {
+	return s.Home.Problem == "" && len(s.Missing)+len(s.Outdated)+len(s.Stale)+len(s.Blocked) == 0
+}
+
+// Object is the state as JSON.
+func (s *BotHomeState) Object() *Object {
+	var problem any
+	if s.Home.Problem != "" {
+		problem = s.Home.Problem
+	}
+	return Obj("path", s.Home.Path, "name", s.Home.Name, "agent", s.Home.Agent, "runtime", s.Home.Runtime,
+		"explicit", s.Home.Explicit, "wanted", s.Wanted, "linked", s.Linked, "missing", nonNil(s.Missing),
+		"outdated", nonNil(s.Outdated), "stale", nonNil(s.Stale), "blocked", nonNil(s.Blocked), "problem", problem, "ok", s.OK())
+}
+
+// botSkillNames lists the ak-* skills of the source install for a runtime.
+func (e *Engine) botSkillNames(c *BotConfig, runtime string) []string {
+	dir := filepath.Join(e.Root.BotSource(c.Kit, c.Channel), SkillDirs[runtime])
+	var out []string
+	for _, name := range sortedNames(dir) {
+		if strings.HasPrefix(name, "ak-") && isRealDir(filepath.Join(dir, name)) && isFile(filepath.Join(dir, name, "SKILL.md")) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// inAnyBotSource reports whether a skill is in the source install for any runtime.
+func (e *Engine) inAnyBotSource(c *BotConfig, name string) bool {
+	for _, rt := range Runtimes {
+		if isFile(filepath.Join(e.Root.BotSource(c.Kit, c.Channel), SkillDirs[rt], name, "SKILL.md")) {
+			return true
+		}
+	}
+	return false
+}
+
+// SyncBotHome puts the selected skills of the source install into one home's skills folder (see
+// botskill.go for the shape), refreshes the ones the source changed and removes the ones the
+// selection dropped. It never touches anything without acp's marker, a link into anything but the
+// bot source folder, or a name without the ak- prefix; a wanted name held by one is reported. With
+// dry it only reports.
+func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry bool) *BotHomeState {
+	st := &BotHomeState{Home: h}
+	label := h.Name
+	if h.Problem != "" {
+		log.Issue("%s (%s): %s; left alone", label, h.Path, h.Problem)
+		log.Fact("bot_home_invalid", h.Path)
+		return st
+	}
+	folder := h.Folder()
+	if lstatIsLink(folder) {
+		st.Home.Problem = "skills is a symlink; acp does not write through it"
+		log.Issue("%s: %s is a symlink; acp does not write through it", label, folder)
+		log.Fact("bot_home_invalid", h.Path)
+		return st
+	}
+	if Exists(folder) && !isRealDir(folder) {
+		st.Home.Problem = "skills is not a folder"
+		log.Issue("%s: %s is not a folder; left alone", label, folder)
+		log.Fact("bot_home_invalid", h.Path)
+		return st
+	}
+	anchor := e.Root.BotSkills()
+	available := e.botSkillNames(c, h.Runtime)
+	srcDir := filepath.Join(e.Root.BotSource(c.Kit, c.Channel), SkillDirs[h.Runtime])
+	wanted := map[string]bool{}
+	if len(available) > 0 {
+		have := setOf(available)
+		if c.All {
+			skip := setOf(c.Exclude)
+			for _, n := range available {
+				if !skip[n] {
+					wanted[n] = true
+				}
+			}
+		} else {
+			skip := setOf(c.Exclude)
+			for _, n := range c.Skills {
+				switch {
+				case skip[n]:
+				case have[n]:
+					wanted[n] = true
+				case e.inAnyBotSource(c, n):
+					// A skill the kit ships for another runtime only, such as ak-team on Claude Code.
+					log.Ok("%s: %s is not in the %s kit for %s; skipped", label, n, c.Kit, h.Runtime)
+				default:
+					log.Issue("%s: %s is not in the %s kit", label, n, c.Kit)
+				}
+			}
+		}
+	} else {
+		target, _ := TargetOf(h.Runtime)
+		log.Fact("bot_source_outdated", target)
+		if dry {
+			log.Change("~ %s: link the %s skills once the source install for %s exists", label, c.Kit, target)
+		} else {
+			log.Issue("%s: the %s source install has no skills for %s; nothing linked", label, c.Kit, target)
+		}
+	}
+	st.Wanted = len(wanted)
+	madeFolder := false
+	for _, name := range sortedKeys(wanted) {
+		source, dest := filepath.Join(srcDir, name), filepath.Join(folder, name)
+		plan := planBotSkill(dest, source, anchor)
+		switch plan.state {
+		case "ok":
+			st.Linked++
+			log.Ok("%s: %s", label, name)
+			continue
+		case "blocked":
+			st.Blocked = append(st.Blocked, name)
+			log.Issue("%s %s; left alone", dest, plan.why)
+			log.Fact("bot_link_blocked", dest)
+			continue
+		case "create":
+			st.Missing = append(st.Missing, name)
+			log.Change("+ %s: %s", label, name)
+		default:
+			st.Outdated = append(st.Outdated, name)
+			log.Change("~ %s: %s", label, name)
+		}
+		log.Fact("bot_links_drift", h.Path)
+		if dry {
+			continue
+		}
+		if !madeFolder {
+			if err := os.MkdirAll(folder, 0o755); err != nil {
+				log.Issue("cannot create %s: %v", folder, err)
+				return st
+			}
+			madeFolder = true
+		}
+		if err := applyBotSkill(dest, source, plan); err != nil {
+			log.Issue("cannot write %s: %v", dest, err)
+		}
+	}
+	for _, name := range sortedNames(folder) {
+		p := filepath.Join(folder, name)
+		if wanted[name] || !isBotSkill(p, anchor) {
+			continue
+		}
+		st.Stale = append(st.Stale, name)
+		log.Change("- %s: %s", label, name)
+		log.Fact("bot_links_drift", h.Path)
+		if err := removeBotSkill(p, anchor, dry); err != nil {
+			log.Issue("cannot remove %s: %v", p, err)
+		}
+	}
+	return st
+}
+
+// linkPointsTo reports whether a symlink's target is the given path.
+func linkPointsTo(link, target string) bool {
+	t, ok := LinkTarget(link)
+	return ok && (t == filepath.Clean(target) || resolvePath(t) == resolvePath(target))
+}
+
+// UnlinkBotHome removes every skill acp made in a home's skills folder and the folder itself when
+// that leaves it empty. It returns the removed names; a skill that holds something acp did not make
+// stays and is an error.
+func UnlinkBotHome(root *Root, home string, dry bool) ([]string, error) {
+	folder := filepath.Join(home, "skills")
+	if lstatIsLink(folder) || !isRealDir(folder) {
+		return nil, nil
+	}
+	var removed []string
+	for _, name := range sortedNames(folder) {
+		p := filepath.Join(folder, name)
+		if !isBotSkill(p, root.BotSkills()) {
+			continue
+		}
+		if err := removeBotSkill(p, root.BotSkills(), dry); err != nil {
+			return removed, err
+		}
+		removed = append(removed, name)
+	}
+	if !dry && len(removed) > 0 {
+		os.Remove(folder) // only succeeds when empty; anything else inside stays
+	}
+	return removed, nil
+}
+
+// BotSyncOpts control one bot-home sync.
+type BotSyncOpts struct {
+	Dry    bool
+	Native bool // install or refresh the source (false: links only)
+}
+
+// BotReport is one bot-home pass: the source install, then each home.
+type BotReport struct {
+	Config  *BotConfig
+	Source  *Log
+	Logs    []*Log
+	States  []*BotHomeState
+	Sources []BotSourceState
+	Targets []string
+}
+
+// Healthy reports nothing to change and no problem.
+func (r *BotReport) Healthy() bool {
+	if len(r.Config.Problems) > 0 || len(r.Source.Issues)+len(r.Source.Changes) > 0 {
+		return false
+	}
+	for _, s := range r.Sources {
+		if !s.OK {
+			return false
+		}
+	}
+	for _, s := range r.States {
+		if !s.OK() {
+			return false
+		}
+	}
+	return true
+}
+
+// Object is the report as JSON.
+func (r *BotReport) Object(root *Root) *Object {
+	homes := []any{}
+	for _, s := range r.States {
+		homes = append(homes, s.Object())
+	}
+	sources := []any{}
+	for _, s := range r.Sources {
+		sources = append(sources, Obj("target", s.Target, "installed", s.Installed, "pin", s.Pin, "ok", s.OK))
+	}
+	c := r.Config
+	return Obj("config", root.BotHomesFile(), "present", c.Present, "kit", c.Kit, "channel", c.Channel,
+		"pin", root.PinnedVersion(c.Channel, c.Kit), "source", root.BotSource(c.Kit, c.Channel),
+		"targets", AnyList(nonNil(r.Targets)), "source_targets", sources, "homes", homes,
+		"problems", AnyList(nonNil(c.Problems)), "healthy", r.Healthy())
+}
+
+// SyncBots brings the source install and every registered home in line with bot-homes.json. With
+// o.Dry it changes nothing, which is also how status and scan read the state.
+func (e *Engine) SyncBots(ctx context.Context, c *BotConfig, o BotSyncOpts) *BotReport {
+	r := &BotReport{Config: c, Source: NewLog("bot skills source  " + e.Root.BotSource(c.Kit, c.Channel))}
+	for _, p := range c.Problems {
+		r.Source.Issue("bot-homes.json: %s", p)
+	}
+	if len(c.Problems) > 0 {
+		return r
+	}
+	homes := c.BotHomes()
+	r.Targets = BotTargets(homes)
+	if o.Native {
+		e.SyncBotSource(ctx, c, r.Targets, r.Source, o.Dry)
+	}
+	r.Sources = e.BotSourceStatus(c, r.Targets)
+	if !o.Native {
+		for _, s := range r.Sources {
+			if !s.OK {
+				installed := s.Installed
+				if installed == "" {
+					installed = "not installed"
+				}
+				r.Source.Fact("bot_source_outdated", s.Target)
+				r.Source.Ok("AgentKit %s %s: %s, pin %s (acp bots sync installs it)", c.Kit, s.Target, installed, s.Pin)
+			}
+		}
+	}
+	if o.Dry && o.Native {
+		// A dry run left the source as it was; links are planned against what is there now.
+		r.Sources = e.BotSourceStatus(c, r.Targets)
+	}
+	for _, h := range homes {
+		log := NewLog("  bot " + h.Name + "  " + h.Path)
+		r.States = append(r.States, e.SyncBotHome(c, h, log, o.Dry))
+		r.Logs = append(r.Logs, log)
+	}
+	return r
+}

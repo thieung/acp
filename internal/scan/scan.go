@@ -83,6 +83,7 @@ func Run(ctx context.Context, root *core.Root, o Options) *Report {
 		check{"hooks", "hooks", hookChecks},
 		check{"mcp servers", "hooks", mcpChecks},
 		check{"user skills", "hooks", skillChecks},
+		check{"bot homes", "hooks", botChecks},
 	)
 	r := &Report{ScannedAt: time.Now().UTC(), Summary: map[string]map[string]int{}}
 	if fleetErr != nil {
@@ -1045,4 +1046,67 @@ func resolve(p string) string {
 		return real
 	}
 	return filepath.Clean(p)
+}
+
+// ----------------------------------------------------------------- bot homes
+
+// botChecks reports the bot homes bot-homes.json registers: the skills source install and each
+// home's ak-* links. It reads only; the report comes from a dry sync.
+func botChecks(ctx context.Context, c *collector) {
+	cfg, err := core.ReadBotConfig(c.root)
+	if err != nil {
+		c.add("bot_home_invalid", Warn, "hooks", c.root.BotHomesFile(),
+			map[string]string{"home": c.root.BotHomesFile(), "problem": err.Error()}, err.Error(), nil)
+		return
+	}
+	if !cfg.Present {
+		return
+	}
+	r := core.NewEngine(c.root).SyncBots(ctx, cfg, core.BotSyncOpts{Dry: true})
+	for _, p := range cfg.Problems {
+		c.add("bot_home_invalid", Warn, "hooks", c.root.BotHomesFile()+": "+p,
+			map[string]string{"home": c.root.BotHomesFile(), "problem": p}, p, nil)
+	}
+	fix := &Fix{Kind: "bots", Safety: "safe"}
+	pin := c.root.PinnedVersion(cfg.Channel, cfg.Kit)
+	if len(cfg.Problems) == 0 && pin == "" {
+		key := cfg.Channel + "/" + cfg.Kit
+		c.add("pin_missing", Error, "agentkit", key, map[string]string{"channel": cfg.Channel, "kit": cfg.Kit}, "",
+			&Fix{Kind: "upgrade", Args: []string{"--channel", cfg.Channel, "--kit", cfg.Kit}, Safety: "confirm"})
+	}
+	for _, s := range r.Sources {
+		if s.OK || s.Pin == "" {
+			continue
+		}
+		installed := s.Installed
+		if installed == "" {
+			installed = "chưa cài"
+		}
+		c.add("bot_source_outdated", Warn, "hooks", "bot-skills "+s.Target,
+			map[string]string{"kit": cfg.Kit, "target": s.Target, "installed": installed, "pin": s.Pin},
+			fmt.Sprintf("%s %s: %s -> %s in %s", cfg.Kit, s.Target, installed, s.Pin, c.root.BotSource(cfg.Kit, cfg.Channel)), fix)
+	}
+	for i, st := range r.States {
+		if ctx.Err() != nil {
+			return
+		}
+		h := st.Home
+		params := map[string]string{"home": h.Path, "bot": h.Name}
+		if h.Problem != "" {
+			params["problem"] = h.Problem
+			c.add("bot_home_invalid", Warn, "hooks", h.Path, params, h.Problem, nil)
+			continue
+		}
+		if n := len(st.Missing) + len(st.Outdated) + len(st.Stale); n > 0 {
+			p := map[string]string{"home": h.Path, "bot": h.Name, "count": fmt.Sprint(n),
+				"missing": fmt.Sprint(len(st.Missing)), "outdated": fmt.Sprint(len(st.Outdated)),
+				"stale": fmt.Sprint(len(st.Stale))}
+			c.add("bot_links_drift", Warn, "hooks", h.Path, p, strings.Join(first(r.Logs[i].Changes, 10), "\n"), fix)
+		}
+		for _, name := range st.Blocked {
+			dest := filepath.Join(h.Folder(), name)
+			c.add("bot_link_blocked", Decide, "hooks", dest,
+				map[string]string{"home": h.Path, "bot": h.Name, "skill": name, "path": dest}, dest, nil)
+		}
+	}
 }

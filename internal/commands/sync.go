@@ -113,6 +113,14 @@ func cmdSync(e *Env, a *Args) (int, error) {
 	}
 	o := core.SyncOpts{Dry: a.Bool("dry-run"), Native: !a.Bool("offline"), Adopt: a.Bool("adopt")}
 	failed := syncProjects(e, root, projects, o)
+	if a.Bool("all") {
+		// Bot homes have no repo; --all covers them too (`acp bots sync` alone).
+		botFailed, err := runBotSync(e, root, core.BotSyncOpts{Dry: o.Dry, Native: o.Native}, true)
+		if err != nil {
+			return 0, err
+		}
+		failed = failed || botFailed
+	}
 	if o.Dry {
 		e.Printf("%s\n", e.Paint("2", "dry run: nothing was written"))
 	}
