@@ -151,6 +151,46 @@ func TestStatusJSONFields(t *testing.T) {
 	}
 }
 
+// A declared plugin that is not installed keeps status and doctor red; `acp sync` installs it in
+// the main checkout through claude, links its rule, and then doctor passes.
+func TestSyncInstallsManifestPluginAndStatusFollows(t *testing.T) {
+	f := testkit.New(t)
+	f.Manifest("demo", `{"id": "demo", "skills": [{"name": "herdr", "runtimes": ["claude", "codex"]}],
+  "agentkit": {"kit": "engineer", "channel": "beta", "targets": ["claude-code", "codex"], "skills": "all"},
+  "plugins": [{"name": "pstack@cursor-plugins", "runtime": "claude", "version": "1.0.0", "rules": ["pstack-models"]}]}`)
+	f.Write(filepath.Join(f.CP, "rules/pstack-models.md"), "models")
+	// Without claude, sync installs AgentKit and links everything else, and says why the plugin is missing.
+	t.Setenv("ACP_CLAUDE", filepath.Join(f.Base, "bin/no-claude"))
+	if r := acp(t, f, "", "sync", "--all"); r.code != 1 || !strings.Contains(r.stdout, "`claude` is not on PATH") {
+		t.Fatalf("sync without claude: %d\n%s", r.code, r.stdout)
+	}
+	t.Setenv("ACP_CLAUDE", f.Claude)
+	if r := acp(t, f, "", "status"); r.code != 0 || strings.Contains(r.stdout, "✓") ||
+		!strings.Contains(r.stdout, "plugin pstack@cursor-plugins --scope project") {
+		t.Fatalf("status before the plugin sync: %d\n%s", r.code, r.stdout)
+	}
+	if r := acp(t, f, "", "doctor"); r.code != 1 {
+		t.Fatalf("doctor with a missing plugin: %d\n%s", r.code, r.stdout)
+	}
+	dry := mustOK(t, acp(t, f, "", "sync", "demo", "--dry-run"))
+	if !strings.Contains(dry.stdout, "plugin pstack@cursor-plugins --scope project") ||
+		f.Exists(filepath.Join(f.Home, ".fake-claude-calls")) {
+		t.Fatalf("dry run:\n%s", dry.stdout)
+	}
+	mustOK(t, acp(t, f, "", "sync", "demo"))
+	if got := strings.TrimSpace(f.Read(filepath.Join(f.Home, ".fake-claude-calls"))); got !=
+		"plugin install pstack@cursor-plugins --scope project --json" {
+		t.Fatalf("claude calls: %q", got)
+	}
+	if !strings.Contains(f.Read(filepath.Join(f.Repo, ".claude/settings.json")), "pstack@cursor-plugins") ||
+		f.RealPath(filepath.Join(f.Repo, ".claude/rules/pstack-models.md")) != filepath.Join(f.CP, "rules/pstack-models.md") {
+		t.Fatal("sync did not enable the plugin or link its rule")
+	}
+	if r := acp(t, f, "", "doctor"); r.code != 0 {
+		t.Fatalf("doctor after sync: %d\n%s", r.code, r.stdout)
+	}
+}
+
 func TestMalformedManifest(t *testing.T) {
 	f := testkit.New(t)
 	f.Write(filepath.Join(f.CP, "projects/demo.json"), "{bad")

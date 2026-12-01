@@ -16,6 +16,7 @@ func (r *Root) Projects() string     { return filepath.Join(r.Dir, "projects") }
 func (r *Root) Overlay() string      { return filepath.Join(r.Dir, "projects.local.json") }
 func (r *Root) LockFile() string     { return filepath.Join(r.Dir, "agentkit-releases.lock.json") }
 func (r *Root) Skills() string       { return filepath.Join(r.Dir, "skills") }
+func (r *Root) Rules() string        { return filepath.Join(r.Dir, "rules") }
 func (r *Root) GlobalSkills() string { return filepath.Join(r.Dir, "global-skills.json") }
 func (r *Root) Runtime() string      { return filepath.Join(r.Dir, "runtime") }
 func (r *Root) Backups() string      { return filepath.Join(r.Dir, "runtime", "backups") }

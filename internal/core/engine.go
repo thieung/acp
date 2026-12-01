@@ -321,7 +321,9 @@ func (s *session) finish() {
 func (e *Engine) SyncCheckout(p *Project, main, dir string, log *Log, o LinkOpts) error {
 	s := e.newSession(main, dir, log, o.Dry)
 	s.apply(s.planPersonal(p))
-	if s.dir != s.main {
+	if s.dir == s.main {
+		s.apply(s.planRules(p))
+	} else {
 		s.apply(s.planMirror(o.Adopt))
 		s.apply(s.planSweep())
 	}
@@ -373,7 +375,7 @@ func (e *Engine) UnlinkAll(main, dir string, dry bool) ([]string, error) {
 	}
 	anchors := []string{s.main, e.Root.Dir}
 	if s.dir == s.main {
-		anchors = []string{e.Root.Skills(), e.Root.Runtime()}
+		anchors = []string{e.Root.Skills(), e.Root.Rules(), e.Root.Runtime()}
 	}
 	for _, rel := range s.managedLinks(anchors) {
 		if err := remove(rel); err != nil {

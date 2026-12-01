@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -119,6 +120,31 @@ func (e *Engine) ProjectStatus(p *Project) *Object {
 		}
 		info.Set("agentkit", block)
 	}
+	// A declared plugin that is not installed, enabled, at its pin or alone at project scope keeps
+	// the project out of the green, like `acp sync --dry-run` reports it.
+	plog := NewLog("")
+	e.SyncPlugins(context.Background(), p, main, plog, true)
+	for _, i := range plog.Issues {
+		notes = append(notes, "! "+i)
+	}
+	notes = append(notes, plog.Changes...)
+	plugins := []any{}
+	for _, pl := range p.Plugins() {
+		if !pl.Supported() {
+			continue
+		}
+		s := ReadPluginState(pl, main)
+		var pin, installed any
+		if s.Version != "" {
+			pin = s.Version
+		}
+		if s.Installed != "" {
+			installed = s.Installed
+		}
+		plugins = append(plugins, Obj("name", s.Name, "runtime", s.Runtime, "pin", pin, "installed", installed,
+			"enabled", s.Enabled, "user_enabled", s.UserEnabled, "rules", nonNil(s.Rules), "ok", s.OK()))
+	}
+	info.Set("plugins", plugins)
 	log := NewLog("")
 	e.SyncCheckout(p, main, main, log, LinkOpts{Dry: true})
 	total := 0
@@ -127,7 +153,8 @@ func (e *Engine) ProjectStatus(p *Project) *Object {
 	}
 	missing := 0
 	for _, c := range log.Changes {
-		if strings.HasPrefix(c, "+") {
+		// Plugin rule links are notes of their own, not personal skills.
+		if strings.HasPrefix(c, "+") && !strings.HasPrefix(c, "+ .claude/rules/") {
 			missing++
 		}
 	}
