@@ -458,6 +458,7 @@ func (e *Engine) SyncProject(ctx context.Context, p *Project, o SyncOpts) []*Log
 			e.RemoveKits(ctx, p, main, o.RemoveKits, head, o.Dry)
 		}
 		e.SyncNative(ctx, p, main, head, o.Dry)
+		e.SyncPlugins(ctx, p, main, head, o.Dry)
 	}
 	if err := e.SyncCheckout(p, main, main, head, LinkOpts{Dry: o.Dry}); err != nil && ctx.Err() != nil {
 		return []*Log{head}

@@ -107,14 +107,43 @@ exit 0
 
 // FakeClaude stands in for the Claude Code CLI. `mcp add` and `mcp remove` append their argv to
 // $HOME/.fake-claude-calls and change the user-scope mcpServers of ~/.claude.json like claude does
-// (add refuses a name that exists), so acp reads the result from the real file. Any other call is
-// recorded as UNEXPECTED and fails. The JSON is rewritten with perl's core JSON::PP.
+// (add refuses a name that exists), so acp reads the result from the real file. `plugin install
+// NAME --scope project` and `plugin enable NAME --scope project` record their argv the same way;
+// install adds a project-scope entry for the current directory (version $FAKE_PLUGIN_VERSION,
+// default 1.0.0) to ~/.claude/plugins/installed_plugins.json, and both set enabledPlugins[NAME]
+// in ./.claude/settings.json, like claude. A plugin whose marketplace is "nowhere" fails like
+// claude does for an unknown marketplace. Any other call is recorded as UNEXPECTED and fails. The
+// JSON is rewritten with perl's core JSON::PP.
 const FakeClaude = `#!/bin/sh
 calls="$HOME/.fake-claude-calls"
 case "$1 $2" in
-  "mcp add"|"mcp remove") echo "$*" >> "$calls" ;;
+  "mcp add"|"mcp remove"|"plugin install"|"plugin enable") echo "$*" >> "$calls" ;;
   *) echo "UNEXPECTED $*" >> "$calls"; exit 1 ;;
 esac
+if [ "$1" = plugin ]; then
+  exec perl -MJSON::PP -e '
+my ($registry, $cwd, $version, $op, $name, @rest) = @ARGV;
+my $scope = "";
+for (my $i = 0; $i < @rest; $i++) { $scope = $rest[$i + 1] if $rest[$i] eq "--scope"; }
+die "fake claude: only --scope project\n" if $scope ne "project";
+if ($name =~ /\@nowhere$/) { print STDERR "Error: Marketplace \"nowhere\" not found\n"; exit 1; }
+sub load { my $f = shift; return {} unless -e $f; local $/; open(my $in, "<", $f) or die; return decode_json(<$in>); }
+sub save { my ($f, $d) = @_; open(my $out, ">", $f) or die "$f: $!"; print $out JSON::PP->new->pretty->canonical->encode($d); }
+if ($op eq "install") {
+  my $data = load($registry);
+  $data->{version} = 2;
+  push @{$data->{plugins}{$name}}, {scope => "project", projectPath => $cwd, version => $version};
+  (my $dir = $registry) =~ s{/[^/]+$}{};
+  mkdir $dir;
+  save($registry, $data);
+}
+mkdir ".claude";
+my $settings = load(".claude/settings.json");
+$settings->{enabledPlugins}{$name} = JSON::PP::true;
+save(".claude/settings.json", $settings);
+print "{\"ok\":true}\n";
+' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json" "$(pwd -P)" "${FAKE_PLUGIN_VERSION:-1.0.0}" "$2" "$3" "$@"
+fi
 op=$2; shift 2
 scope=local; name=
 while [ $# -gt 0 ]; do

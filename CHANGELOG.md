@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `acp sync` acts on the manifest's `plugins`. In the main checkout it runs
+  `claude plugin install <name> --scope project` when the plugin is not installed for that
+  checkout, `claude plugin enable <name> --scope project` when it is installed but disabled, and
+  nothing when it is enabled; `--dry-run` only reports. Each plugin's `rules` are linked as
+  `.claude/rules/<rule>.md` -> `<control plane>/rules/<rule>.md`, and a rule the manifest drops
+  loses its link. Worktrees get the plugin through the mirrored `.claude/settings.json`, without a
+  `claude` call. A missing `claude` (or `ACP_CLAUDE`), a marketplace not in
+  `known_marketplaces.json`, or a failed `claude` call is an issue for that plugin; the rest of
+  the sync goes on. `acp status` and `acp doctor` stop showing a project as healthy while a
+  declared plugin is missing, disabled, off its version pin, still enabled at user scope, or its
+  rules are unlinked; `acp status --json` lists each project's `plugins`. `claude` calls are bounded
+  by `ACP_CLAUDE_TIMEOUT` (default 5m).
 - Bot homes get AgentKit skills without the rest of AgentKit. `bot-homes.json` in the control
   plane registers homes that are not git repos, such as Orca's `~/.orca/bots/<bot>/`
   (`acp bots add --discover ~/.orca/bots --apply`; a folder counts when it has a `bot.json`, whose

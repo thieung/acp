@@ -101,14 +101,17 @@ func (s *session) abs(rel string) string { return filepath.Join(s.dir, filepath.
 
 // linkedAncestor reports whether a folder between the checkout and rel is a symlink; writing
 // there would land in another checkout.
-func (s *session) linkedAncestor(rel string) bool {
+func (s *session) linkedAncestor(rel string) bool { return s.linkedParent(rel) != "" }
+
+// linkedParent is the first folder between the checkout and rel that is a symlink, or "".
+func (s *session) linkedParent(rel string) string {
 	parts := strings.Split(rel, "/")
 	for i := 1; i < len(parts); i++ {
-		if lstatIsLink(s.abs(strings.Join(parts[:i], "/"))) {
-			return true
+		if p := strings.Join(parts[:i], "/"); lstatIsLink(s.abs(p)) {
+			return p
 		}
 	}
-	return false
+	return ""
 }
 
 // record adopts an existing correct link into the ledger (links made by the Python acp, or by an
@@ -321,7 +324,9 @@ func (s *session) finish() {
 func (e *Engine) SyncCheckout(p *Project, main, dir string, log *Log, o LinkOpts) error {
 	s := e.newSession(main, dir, log, o.Dry)
 	s.apply(s.planPersonal(p))
-	if s.dir != s.main {
+	if s.dir == s.main {
+		s.apply(s.planRules(p))
+	} else {
 		s.apply(s.planMirror(o.Adopt))
 		s.apply(s.planSweep())
 	}
@@ -373,7 +378,7 @@ func (e *Engine) UnlinkAll(main, dir string, dry bool) ([]string, error) {
 	}
 	anchors := []string{s.main, e.Root.Dir}
 	if s.dir == s.main {
-		anchors = []string{e.Root.Skills(), e.Root.Runtime()}
+		anchors = []string{e.Root.Skills(), e.Root.Rules(), e.Root.Runtime()}
 	}
 	for _, rel := range s.managedLinks(anchors) {
 		if err := remove(rel); err != nil {
