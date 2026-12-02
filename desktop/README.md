@@ -76,8 +76,7 @@ only when both are set and the feed is https.
 
 When the private key is set, `generate_appcast` writes `dist/desktop/appcast/appcast.xml` for
 this release. Its download links start with `ACP_SPARKLE_DOWNLOAD_URL_PREFIX`, which is then
-required: a public https location that serves the DMG without signing in (this repository's
-releases are private, so they cannot be it). In the release workflow it comes from the repository
+required: a public https location that serves the DMG without signing in. In the release workflow it comes from the repository
 variable of the same name. The release job attaches `appcast.xml` to the release; host it, merged with the
 earlier entries, at the feed URL.
 

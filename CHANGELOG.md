@@ -38,6 +38,12 @@
   manager's `GOROOT` while another go is first on `PATH`: like `scripts/verify.sh`, they switch to
   the go that owns `GOROOT` instead of failing with "compile: version X does not match go tool
   version Y". The three share `scripts/lib/use-goroot-go.sh`.
+- acp is MIT licensed (`LICENSE`, also in each release archive). The install docs no longer assume
+  a private repository: README, `install.sh` and `site/index.html` lead with
+  `curl -fsSL https://raw.githubusercontent.com/thieung/acp/main/install.sh | sh` (the newest
+  release), keep `gh release download` as an option and stop naming `v0.2.0-beta.1`. README gains
+  Prerequisites, a Quickstart, a Linux/VPS note (headless `ak login --license-key`, an SSH tunnel
+  for `acp web`), Uninstall and License sections.
 
 ## 0.2.0-beta.1 — 2026-11-04
 

@@ -1,10 +1,13 @@
 #!/bin/sh
 # Install acp from a GitHub release, then run `acp init`.
 #
-#   gh release download <tag> -R thieung/acp -p install.sh -O - | sh
-#   curl -fsSL https://github.com/thieung/acp/releases/download/<tag>/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/thieung/acp/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/thieung/acp/main/install.sh | ACP_VERSION=<tag> sh
+#   gh release download <tag> -R thieung/acp -p install.sh -O - | ACP_VERSION=<tag> sh
 #
-# gh works while the repository is private; curl needs it public.
+# Without ACP_VERSION it installs the newest release, even when this copy came from an older
+# release; only ACP_VERSION pins one. When gh is installed and signed in it
+# downloads through gh, otherwise through curl from github.com.
 #
 # ACP_VERSION       release tag to install (default: the newest release, prereleases included)
 # ACP_INSTALL_DIR   where acp goes (default: ~/.local/bin)
@@ -58,7 +61,7 @@ if [ -n "${ACP_RELEASE_BASE:-}" ]; then
   fetch "$base/checksums.txt" "$tmp/checksums.txt"
   get() { fetch "$base/$1" "$tmp/$1"; }
 elif command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-  # gh also works while the repository is private.
+  # Signed-in gh avoids the anonymous GitHub API rate limit.
   if [ -z "$version" ]; then
     version=$(gh release list -R "$repo" --exclude-drafts --limit 1 --json tagName -q '.[0].tagName')
     [ -n "$version" ] || die "no release found in $repo"

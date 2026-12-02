@@ -33,6 +33,26 @@ install_acp "file://$dist" ACP_VERSION="$built" || fail "a version without the v
 install_acp "file://$dist" ACP_VERSION='v0.0.0-*' && fail "a version with a pattern character was accepted"
 grep -q 'not a release tag' "$work/out" || fail "bad version message: $(cat "$work/out")"
 
+# Without ACP_VERSION the script takes the newest release (the first in checksums.txt here), wherever
+# the script came from; only ACP_VERSION pins one. The newer release holds no acp binary, so taking
+# it fails with that message.
+mkdir -p "$work/two"
+cp "$dist"/*.tar.gz "$work/two/"
+: >"$work/two/newer"
+for archive in $(sed 's/.* //' "$dist/checksums.txt"); do
+  name=$(printf '%s' "${archive%.tar.gz}" | sed "s/^acp_${built}_/acp_99.0.0_/")
+  mkdir -p "$work/two/$name"
+  printf 'not acp\n' >"$work/two/$name/acp"
+  tar -C "$work/two" -czf "$work/two/$name.tar.gz" "$name"
+  if command -v sha256sum >/dev/null 2>&1; then sum=$(sha256sum "$work/two/$name.tar.gz"); else sum=$(shasum -a 256 "$work/two/$name.tar.gz"); fi
+  echo "${sum%% *}  $name.tar.gz" >>"$work/two/newer"
+done
+cat "$work/two/newer" "$dist/checksums.txt" >"$work/two/checksums.txt"
+install_acp "file://$work/two" && fail "installed the newer release's non-acp archive"
+grep -q 'acp_99.0.0_.*does not hold an acp binary' "$work/out" || fail "newest release not chosen: $(cat "$work/out")"
+install_acp "file://$work/two" ACP_VERSION="v$built" || fail "ACP_VERSION did not pin the older release: $(cat "$work/out")"
+"$work/bin/acp" --version | grep -q 'acp v' || fail "pinned install does not run"
+
 rm "$work/bin/acp"
 mkdir -p "$work/old/scripts"
 printf '#!/usr/bin/env python3\n' >"$work/old/scripts/acp"

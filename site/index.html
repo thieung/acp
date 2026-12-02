@@ -303,8 +303,8 @@ footer p { margin: 0; }
       <p class="lede" lang="en">acp pins AgentKit, links your own skills into every worktree and tells you in plain words what is off, for Claude Code and Codex.</p>
       <p class="lede" lang="vi">acp ghim phiên bản AgentKit, link skill riêng của bạn vào mọi worktree và nói rõ bằng lời thường chỗ nào đang lệch, cho Claude Code và Codex.</p>
       <div class="hero-actions">
-        <div class="term"><div class="cmd"><pre><code>gh release download v0.2.0-beta.1 -R thieung/acp -p install.sh -O - | sh</code></pre><button type="button" class="copy"></button></div></div>
-        <p class="needs"><span lang="en">One binary for macOS and Linux. Needs the GitHub CLI signed in with access to the private repo.</span><span lang="vi">Một binary cho macOS và Linux. Cần GitHub CLI đã đăng nhập, có quyền vào repo private.</span></p>
+        <div class="term"><div class="cmd"><pre><code>curl -fsSL https://raw.githubusercontent.com/thieung/acp/main/install.sh | sh</code></pre><button type="button" class="copy"></button></div></div>
+        <p class="needs"><span lang="en">One binary for macOS and Linux. Installs the newest release and checks its sha256.</span><span lang="vi">Một binary cho macOS và Linux. Cài bản phát hành mới nhất và kiểm sha256.</span></p>
         <a class="more" href="#install"><span lang="en">Read the guide</span><span lang="vi">Đọc hướng dẫn</span></a>
       </div>
     </div>
@@ -431,10 +431,10 @@ fix: acp sync --all</span></pre>
             <h2 class="h"><a href="#install"><span lang="en">Install acp and ak</span><span lang="vi">Cài acp và ak</span></a></h2>
             <p class="intro" lang="en"><code>ak</code> installs AgentKit into a repo. <code>acp</code> decides what each repo should have and keeps every repo and worktree that way.</p>
             <p class="intro" lang="vi"><code>ak</code> cài AgentKit vào một repo. <code>acp</code> quyết định mỗi repo cần có gì và giữ mọi repo, mọi worktree đúng như thế.</p>
-            <p lang="en">acp is one binary for macOS and Linux (arm64 and amd64). The repository is private, so you need the <a href="https://cli.github.com/">GitHub CLI</a> signed in with access to <code>thieung/acp</code>. <code class="w">gh auth status</code> should show your account.</p>
-            <p lang="vi">acp là một binary cho macOS và Linux (arm64 và amd64). Repo đang private nên bạn cần <a href="https://cli.github.com/">GitHub CLI</a> đã đăng nhập, có quyền vào <code>thieung/acp</code>. Lệnh <code class="w">gh auth status</code> phải hiện đúng tài khoản của bạn.</p>
+            <p lang="en">acp is one binary for macOS and Linux (arm64 and amd64). You need <code>git</code> and Claude Code or Codex. The command below installs the newest release; to pin one, take its tag from the <a href="https://github.com/thieung/acp/releases">releases page</a> and end the command with <code class="w">| ACP_VERSION=&lt;tag&gt; sh</code>, or use the <a href="https://cli.github.com/">GitHub CLI</a>: <code class="w">gh release download &lt;tag&gt; -R thieung/acp -p install.sh -O - | ACP_VERSION=&lt;tag&gt; sh</code>.</p>
+            <p lang="vi">acp là một binary cho macOS và Linux (arm64 và amd64). Bạn cần <code>git</code> và Claude Code hoặc Codex. Lệnh dưới đây cài bản phát hành mới nhất; muốn ghim một bản, lấy tag ở <a href="https://github.com/thieung/acp/releases">trang releases</a> rồi kết thúc lệnh bằng <code class="w">| ACP_VERSION=&lt;tag&gt; sh</code>, hoặc dùng <a href="https://cli.github.com/">GitHub CLI</a>: <code class="w">gh release download &lt;tag&gt; -R thieung/acp -p install.sh -O - | ACP_VERSION=&lt;tag&gt; sh</code>.</p>
             <div class="term">
-              <div class="cmd"><pre><code>gh release download v0.2.0-beta.1 -R thieung/acp -p install.sh -O - | sh
+              <div class="cmd"><pre><code>curl -fsSL https://raw.githubusercontent.com/thieung/acp/main/install.sh | sh
 acp setup</code></pre><button type="button" class="copy"></button></div>
               <div class="out"><p class="out-label"><span lang="en">You should see</span><span lang="vi">Kết quả mong đợi</span></p><pre>ak       3.0.0-beta.36  (/Users/you/.local/bin/ak)
 login    signed in (api_key)
@@ -446,8 +446,8 @@ doctor   healthy</pre></div>
             <p lang="vi">Nếu chưa có <code>ak</code>, để acp chạy installer chính thức của AgentKit rồi đăng nhập. Không có <code>--apply</code> thì <code class="w">acp setup install-ak</code> chỉ hiện những gì nó sẽ chạy.</p>
             <div class="term"><div class="cmd"><pre><code>acp setup install-ak --apply
 acp setup login</code></pre><button type="button" class="copy"></button></div></div>
-            <p lang="en">To update acp later, run the installer again with a newer tag. Your control plane stays where it is.</p>
-            <p lang="vi">Muốn cập nhật acp sau này, chạy lại installer với tag mới hơn. Control plane của bạn vẫn ở nguyên chỗ cũ.</p>
+            <p lang="en">To update acp later, run the installer again. Your control plane stays where it is.</p>
+            <p lang="vi">Muốn cập nhật acp sau này, chạy lại installer. Control plane của bạn vẫn ở nguyên chỗ cũ.</p>
           </section>
 
           <section class="station" id="control-plane">
@@ -747,8 +747,8 @@ acp remove my-app</code></pre><button type="button" class="copy"></button></div>
 
 <footer>
   <div class="wrap">
-    <p lang="en">acp is private. Changes and issues live in <a href="https://github.com/thieung/acp">thieung/acp</a>.</p>
-    <p lang="vi">acp là repo private. Thay đổi và issue nằm ở <a href="https://github.com/thieung/acp">thieung/acp</a>.</p>
+    <p lang="en">acp is open source under the MIT License. Code, releases and issues live in <a href="https://github.com/thieung/acp">thieung/acp</a>.</p>
+    <p lang="vi">acp là mã nguồn mở theo giấy phép MIT. Mã nguồn, bản phát hành và issue nằm ở <a href="https://github.com/thieung/acp">thieung/acp</a>.</p>
   </div>
 </footer>
 
