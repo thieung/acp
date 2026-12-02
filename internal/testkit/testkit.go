@@ -198,6 +198,10 @@ func New(t *testing.T) *Fixture {
 		"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": "", "PI_CODING_AGENT_DIR": "", "OMP_HOME": "", "ACP_BIN": ""} {
 		t.Setenv(k, v)
 	}
+	// acp's plain-language text follows these (core.Lang); tests read English unless they set one.
+	for _, k := range []string{"ACP_LANG", "LC_ALL", "LC_MESSAGES", "LANG"} {
+		t.Setenv(k, "")
+	}
 	os.MkdirAll(filepath.Join(f.Home, ".claude"), 0o755)
 	os.MkdirAll(filepath.Join(f.Home, ".codex"), 0o755)
 

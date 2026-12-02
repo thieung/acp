@@ -283,7 +283,7 @@ func pluginChecks(c *collector, p *core.Project, main string) {
 		s := core.ReadPluginState(pl, main)
 		params["pin"], params["installed"] = pl.Version, s.Installed
 		if pl.Version != "" {
-			params["pin_text"] = " bản " + pl.Version
+			params["pin_text"] = core.T(" version ", " bản ") + pl.Version
 		}
 		switch {
 		case s.Installed == "":
@@ -1080,7 +1080,7 @@ func botChecks(ctx context.Context, c *collector) {
 		}
 		installed := s.Installed
 		if installed == "" {
-			installed = "chưa cài"
+			installed = core.T("not installed", "chưa cài")
 		}
 		c.add("bot_source_outdated", Warn, "hooks", "bot-skills "+s.Target,
 			map[string]string{"kit": cfg.Kit, "target": s.Target, "installed": installed, "pin": s.Pin},

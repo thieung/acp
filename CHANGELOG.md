@@ -14,6 +14,12 @@
   anything acp did not make instead of touching it; `acp sync --all` and `acp upgrade` include it,
   and `acp status`, `acp doctor`, `acp scan` (`bot_source_outdated`, `bot_links_drift`,
   `bot_link_blocked`, `bot_home_invalid`) and the dashboard report bot homes.
+- English is the default for `acp scan`, `acp explain`, the explanations `acp mcp` returns and
+  the `acp web` dashboard, which were Vietnamese only. `ACP_LANG=vi`, or `LC_ALL`, `LC_MESSAGES`
+  or `LANG` starting with `vi` when `ACP_LANG` is unset, keeps them Vietnamese (`ACP_LANG=en`
+  forces English). The catalog is `internal/scan/catalog_en.json` next to `catalog_vi.json`, and a
+  test keeps their codes and `{params}` in step. `--json` keys, finding codes, severities and fix
+  commands do not change. `acp.app` passes `ACP_LANG` from the login shell to the dashboard.
 - Skill presets for AgentKit skills. `acp skills set <id> --preset minimal,pr` installs short,
   combinable lists instead of a whole kit: `minimal` (brainstorm, plan, cook, test, git, fix,
   debug, scout, vault) and `continuity` (journal, handoff, watzup, sumup) for any kit; `pr`,

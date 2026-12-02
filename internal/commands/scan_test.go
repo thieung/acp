@@ -1,7 +1,10 @@
 package commands
 
 import (
+	"fmt"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -32,9 +35,22 @@ func TestScanJSONAndText(t *testing.T) {
 		t.Fatalf("summary %v", data["summary"])
 	}
 	r := mustOK(t, acp(t, f, "", "scan", "--module", "projects"))
-	if !strings.Contains(r.stdout, "Worktree "+f.WT+" chưa được gắn skill") || !strings.Contains(r.stdout, "acp link "+f.WT+" --check") {
-		t.Fatalf("text:\n%s", r.stdout)
+	for _, want := range []string{"Projects & Skills", "Worktree " + f.WT + " has no skills linked", "preview: acp link " + f.WT + " --check"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Fatalf("%q missing from the English text:\n%s", want, r.stdout)
+		}
 	}
+	t.Setenv("ACP_LANG", "vi")
+	r = mustOK(t, acp(t, f, "", "scan", "--module", "projects"))
+	for _, want := range []string{"Dự án & Skill", "Worktree " + f.WT + " chưa được gắn skill", "xem trước: acp link " + f.WT + " --check"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Fatalf("%q missing from the Vietnamese text:\n%s", want, r.stdout)
+		}
+	}
+	if _, vi := acpJSON(t, f, "scan"); !sameCodes(data, vi) {
+		t.Fatalf("--json codes changed with ACP_LANG=vi")
+	}
+	t.Setenv("ACP_LANG", "")
 	if strings.Contains(r.stdout, "ak_") {
 		t.Fatalf("--module projects shows agentkit findings:\n%s", r.stdout)
 	}
@@ -50,10 +66,29 @@ func TestExplain(t *testing.T) {
 		t.Fatalf("exit %d %v", code, data)
 	}
 	r := mustOK(t, acp(t, f, "", "explain", "pin_missing"))
-	for _, want := range []string{"Chuyện gì", "Vì sao", "Nếu bỏ qua", "Nên làm gì", "kênh Beta"} {
+	for _, want := range []string{"What happened", "Why it matters", "If you ignore it", "What to do", "Terms", "Beta channel"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Fatalf("%q missing:\n%s", want, r.stdout)
 		}
+	}
+	for _, env := range [][2]string{{"ACP_LANG", "vi"}, {"LANG", "vi_VN.UTF-8"}, {"LC_ALL", "vi_VN.UTF-8"}} {
+		t.Run(env[0], func(t *testing.T) {
+			t.Setenv(env[0], env[1])
+			r := mustOK(t, acp(t, f, "", "explain", "pin_missing"))
+			for _, want := range []string{"Chuyện gì", "Vì sao", "Nếu bỏ qua", "Nên làm gì", "Thuật ngữ", "kênh Beta"} {
+				if !strings.Contains(r.stdout, want) {
+					t.Fatalf("%q missing:\n%s", want, r.stdout)
+				}
+			}
+			code, vi := acpJSON(t, f, "explain", "pin_missing")
+			if code != 0 || vi["code"] != "pin_missing" || vi["title"] == "" || len(vi["glossary"].([]any)) == 0 {
+				t.Fatalf("exit %d %v", code, vi)
+			}
+		})
+	}
+	t.Setenv("LANG", "en_US.UTF-8")
+	if r := mustOK(t, acp(t, f, "", "explain", "pin_missing")); !strings.Contains(r.stdout, "What happened") {
+		t.Fatalf("LANG=en_US is not English:\n%s", r.stdout)
 	}
 	if r := acp(t, f, "", "explain", "nope"); r.code != 1 || !strings.Contains(r.stderr, "unknown finding code") {
 		t.Fatalf("unknown code: %d %q", r.code, r.stderr)
@@ -85,4 +120,18 @@ func TestEveryFixKindIsADescribedMutation(t *testing.T) {
 			t.Errorf("fix kind %s command %v does not parse: %v", kind, fix.Argv(), err)
 		}
 	}
+}
+
+// sameCodes reports whether two scan reports found the same finding ids, codes and severities.
+func sameCodes(a, b map[string]any) bool {
+	key := func(d map[string]any) []string {
+		var out []string
+		for _, it := range d["findings"].([]any) {
+			fd := it.(map[string]any)
+			out = append(out, fmt.Sprint(fd["id"], fd["code"], fd["severity"], fd["module"]))
+		}
+		sort.Strings(out)
+		return out
+	}
+	return slices.Equal(key(a), key(b))
 }

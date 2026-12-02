@@ -9,8 +9,12 @@ import (
 	"github.com/thieung/acp/internal/core"
 )
 
-//go:embed catalog_vi.json
-var catalogJSON []byte
+var (
+	//go:embed catalog_en.json
+	catalogENJSON []byte
+	//go:embed catalog_vi.json
+	catalogVIJSON []byte
+)
 
 type entry struct {
 	Title    string   `json:"title"`
@@ -26,16 +30,29 @@ type catalogFile struct {
 	Glossary map[string]string `json:"glossary"`
 }
 
-var catalog = func() catalogFile {
+func parseCatalog(name string, data []byte) catalogFile {
 	var c catalogFile
-	if err := json.Unmarshal(catalogJSON, &c); err != nil {
-		panic("scan: catalog_vi.json: " + err.Error())
+	if err := json.Unmarshal(data, &c); err != nil {
+		panic("scan: " + name + ": " + err.Error())
 	}
 	return c
-}()
+}
 
-// Explanation is one finding code in plain Vietnamese: what happened, why it matters, what happens
-// if it is ignored and what to do, plus the terms it uses.
+// catalogs holds the explanations per language; core.Lang picks one, English by default.
+var catalogs = map[string]catalogFile{
+	core.LangEN: parseCatalog("catalog_en.json", catalogENJSON),
+	core.LangVI: parseCatalog("catalog_vi.json", catalogVIJSON),
+}
+
+func catalogFor(lang string) catalogFile {
+	if c, ok := catalogs[lang]; ok {
+		return c
+	}
+	return catalogs[core.LangEN]
+}
+
+// Explanation is one finding code in plain language: what happened, why it matters, what happens if
+// it is ignored and what to do, plus the terms it uses.
 type Explanation struct {
 	Code, Title, What, Why, Ignore, Todo string
 	Glossary                             []Term
@@ -66,8 +83,15 @@ func fill(text string, params map[string]string) string {
 	})
 }
 
-// Explain renders a code's explanation with a finding's params (nil for the generic text).
+// Explain renders a code's explanation in core.Lang() with a finding's params (nil for the generic
+// text).
 func Explain(code string, params map[string]string) (Explanation, bool) {
+	return ExplainIn(core.Lang(), code, params)
+}
+
+// ExplainIn is Explain in the given language (core.LangEN or core.LangVI).
+func ExplainIn(lang, code string, params map[string]string) (Explanation, bool) {
+	catalog := catalogFor(lang)
 	e, ok := catalog.Codes[code]
 	if !ok {
 		return Explanation{}, false
@@ -80,8 +104,9 @@ func Explain(code string, params map[string]string) (Explanation, bool) {
 	return out, true
 }
 
-// Glossary is every term with its meaning, sorted.
+// Glossary is every term with its meaning in core.Lang(), sorted.
 func Glossary() []Term {
+	catalog := catalogFor(core.Lang())
 	out := make([]Term, 0, len(catalog.Glossary))
 	for t, m := range catalog.Glossary {
 		out = append(out, Term{t, m})

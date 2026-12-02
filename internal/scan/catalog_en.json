@@ -1,0 +1,448 @@
+{
+  "codes": {
+    "repo_missing": {
+      "title": "The folder of project {project} is missing",
+      "what": "acp lists project {project}, but this machine has no folder at {repo}.",
+      "why": "Without the folder acp cannot link skills or check AgentKit for this project.",
+      "ignore": "Other projects keep working; {project} alone keeps reporting an error.",
+      "todo": "If the project moved, run acp add <new path> --id {project}. If you no longer use it, run acp remove {project} (a preview), then acp remove {project} --yes.",
+      "glossary": []
+    },
+    "kit_not_installed": {
+      "title": "AgentKit {kit} is not installed for {project} ({target})",
+      "what": "Project {project} needs AgentKit {kit} {pin} for {target}, but the project has no install of it.",
+      "why": "Without AgentKit the agent in this project lacks the skills and agents you chose.",
+      "ignore": "The agent still runs, without the AgentKit skills.",
+      "todo": "Preview with the command below, then run acp sync {project} to install it.",
+      "glossary": [
+        "AgentKit",
+        "skill"
+      ]
+    },
+    "kit_outdated": {
+      "title": "AgentKit {kit} of {project} ({target}) is not at the chosen version",
+      "what": "The project has AgentKit {kit} {installed}, while the version chosen for the fleet is {pin}.",
+      "why": "When projects run different versions, skills can behave differently and it is hard to tell where a problem comes from.",
+      "ignore": "The project keeps working on the old version, but drifts further from the other projects.",
+      "todo": "Run acp sync {project} to move it to {pin}.",
+      "glossary": [
+        "AgentKit"
+      ]
+    },
+    "selection_drift": {
+      "title": "The AgentKit {kit} skill list of {project} ({target}) does not match",
+      "what": "You changed the AgentKit skill list of {project}, but the install in the project still follows the old list.",
+      "why": "The agent may still have skills you dropped, or lack skills you just added.",
+      "ignore": "Your new choice does not take effect.",
+      "todo": "Run acp sync {project} to reinstall with the new list.",
+      "glossary": [
+        "AgentKit",
+        "skill"
+      ]
+    },
+    "kit_files_missing": {
+      "title": "AgentKit {kit} of {project} ({target}) is missing {count} files",
+      "what": "AgentKit recorded these files as part of {kit}, but {count} of them are gone from the project, for example {example}. The version is still right, so the version number does not show it.",
+      "why": "A skill, agent or hook with missing files does not run, or the agent calls something that is gone. This often happens after removing another kit that shared the files.",
+      "ignore": "The parts with missing files stay broken until AgentKit writes them again.",
+      "todo": "Run acp sync {project}: acp refreshes AgentKit {kit} at the same version, which writes the missing files again.",
+      "glossary": [
+        "AgentKit",
+        "skill",
+        "hook"
+      ]
+    },
+    "personal_skill_missing": {
+      "title": "Personal skill {skill} is missing",
+      "what": "Project {project} uses skill {skill}, but the control plane's skills/ folder has no such skill.",
+      "why": "acp cannot link a skill that does not exist.",
+      "ignore": "The agent in this project lacks this skill.",
+      "todo": "Put the folder skills/{skill} (with a SKILL.md) back, or drop the skill from the project with the command below (preview first, then apply).",
+      "glossary": [
+        "skill"
+      ]
+    },
+    "personal_link_missing": {
+      "title": "{count} skill links in {project} need updating",
+      "what": "The main checkout of {project} needs {count} skill links added or removed to match your choice.",
+      "why": "The agent only sees skills that are linked into the project.",
+      "ignore": "The agent may lack skills you chose, or still have skills you dropped.",
+      "todo": "Preview with the command below, then run acp link {checkout}.",
+      "glossary": [
+        "skill",
+        "link"
+      ]
+    },
+    "real_dir_blocks_link": {
+      "title": "A real folder takes the place of a skill",
+      "what": "There is already a real folder at {path}, so acp does not link the skill there.",
+      "why": "acp never overwrites a real folder, because it may hold work in progress.",
+      "ignore": "The project uses that real folder instead of the shared skill.",
+      "todo": "If the folder is an old copy you no longer need, move it elsewhere yourself, then run acp link {checkout}. If you keep it on purpose, leave it.",
+      "glossary": [
+        "skill"
+      ]
+    },
+    "foreign_link": {
+      "title": "A link acp did not make",
+      "what": "{path} is a link that points outside the control plane and outside the project, so acp leaves it alone.",
+      "why": "acp only changes links it made itself, so it does not break someone else's setup.",
+      "ignore": "The link stays as it is.",
+      "todo": "If you no longer need that link, remove it yourself, then run acp link {checkout}.",
+      "glossary": [
+        "link"
+      ]
+    },
+    "worktree_unlinked": {
+      "title": "Worktree {worktree} has no skills linked",
+      "what": "This worktree is missing {count} links to the skills and config files of the main checkout.",
+      "why": "An agent opened in this worktree does not get the skills the project uses.",
+      "ignore": "The agent in this worktree runs without those skills until the next session starts (if the hook is installed).",
+      "todo": "Preview with the command below, then run acp link {worktree}.",
+      "glossary": [
+        "worktree",
+        "skill",
+        "link",
+        "hook"
+      ]
+    },
+    "old_copy_shadows_main": {
+      "title": "An old copy in a worktree hides the main checkout's version",
+      "what": "In worktree {worktree}, {path} is an old copy that differs from the one in the main checkout.",
+      "why": "The agent in the worktree uses that old copy instead of the newest one.",
+      "ignore": "The worktree keeps using the old copy.",
+      "todo": "The command below moves the old copy to runtime/backups and replaces it with a link to the current one. Preview before running it.",
+      "glossary": [
+        "worktree",
+        "backup",
+        "link"
+      ]
+    },
+    "tracked_agent_files_changed": {
+      "title": "AI config files that Git tracks were changed",
+      "what": "In {checkout}, {count} agent config files that Git tracks were deleted, edited or changed type.",
+      "why": "These files belong to the project; if they are committed by mistake, the whole team gets the change.",
+      "ignore": "The change stays there and can be committed without you noticing.",
+      "todo": "Open Git (git status) and look at the listed files. Restore them if the change was not intended; commit as usual if it was. acp does not fix this on its own.",
+      "glossary": [
+        "Git",
+        "commit"
+      ]
+    },
+    "untracked_acp_links": {
+      "title": "Git shows acp's links in {worktree}",
+      "what": "Git in this worktree lists {count} links made by acp as new untracked files.",
+      "why": "Those links are easy to commit to the branch by mistake.",
+      "ignore": "git status keeps showing these lines.",
+      "todo": "Run acp link {worktree} so acp hides the links from git status again.",
+      "glossary": [
+        "Git",
+        "worktree",
+        "commit",
+        "link"
+      ]
+    },
+    "exclude_conflict": {
+      "title": "acp cannot hide its links from git status in {checkout}",
+      "what": "This checkout already has its own Git setting ({reason}), so acp does not change it.",
+      "why": "acp's links show up in git status of this checkout.",
+      "ignore": "Nothing breaks; git status just has a few more lines.",
+      "todo": "To hide them, add those paths to your own excludes file. If you can live with them, leave it.",
+      "glossary": [
+        "Git",
+        "link"
+      ]
+    },
+    "project_not_tracked": {
+      "title": "You often work in {repo}, but acp does not manage it",
+      "what": "In the last 30 days there were {sessions} Claude Code or Codex sessions in {repo}, but this project is not in acp's list.",
+      "why": "A project outside the list gets neither the shared skills nor AgentKit at the right version.",
+      "ignore": "The project keeps running as it does now; acp just does not manage it.",
+      "todo": "Preview with the command below, then run acp add {repo}.",
+      "glossary": [
+        "Claude Code",
+        "Codex",
+        "skill",
+        "AgentKit"
+      ]
+    },
+    "ak_missing": {
+      "title": "The ak tool is not installed on this machine",
+      "what": "acp needs the ak tool to install and update AgentKit, but cannot find it.",
+      "why": "Without ak, projects that use AgentKit cannot be installed or updated.",
+      "ignore": "Skill links keep working; AgentKit does not.",
+      "todo": "See the plan with the command below (it downloads nothing), then run acp setup install-ak --apply.",
+      "glossary": [
+        "AgentKit"
+      ]
+    },
+    "ak_not_signed_in": {
+      "title": "The ak tool is not signed in",
+      "what": "ak is installed but not signed in to an AgentKit account.",
+      "why": "Without a sign-in ak cannot download AgentKit releases.",
+      "ignore": "Installing and updating AgentKit fails.",
+      "todo": "Sign in with an AgentKit API key under AgentKit & Runtime on the acp page or in the acp app; in a terminal, pass the key to acp setup login --api-key-stdin on stdin.",
+      "glossary": [
+        "AgentKit"
+      ]
+    },
+    "ak_doctor_unhealthy": {
+      "title": "ak doctor reports a problem",
+      "what": "ak's health check (ak doctor) did not pass.",
+      "why": "When ak has a problem, installing or updating AgentKit can fail half way.",
+      "ignore": "Syncing projects may fail.",
+      "todo": "Open a terminal, run ak doctor to see the details and follow its advice.",
+      "glossary": [
+        "AgentKit"
+      ]
+    },
+    "pin_missing": {
+      "title": "No AgentKit {kit} version is chosen for the {channel} channel",
+      "what": "A project uses AgentKit {kit} on the {channel} channel, but agentkit-releases.lock.json records no version for it.",
+      "why": "acp installs only the chosen version; without one it installs nothing.",
+      "ignore": "Projects on this channel do not get AgentKit installed or updated.",
+      "todo": "Preview the newest version with the command below, then run acp upgrade.",
+      "glossary": [
+        "AgentKit",
+        "Beta channel",
+        "Stable channel"
+      ]
+    },
+    "hook_target_missing": {
+      "title": "A hook points to a file that is gone",
+      "what": "In {file}, the {event} hook runs {target}, but that file is no longer on this machine.",
+      "why": "Each time the event happens, the hook fails or does nothing.",
+      "ignore": "You keep seeing hook errors in your sessions.",
+      "todo": "Restore the file, or open {file} and delete this hook.",
+      "glossary": [
+        "hook"
+      ]
+    },
+    "hook_duplicate": {
+      "title": "A hook runs twice",
+      "what": "In {file}, the {event} event has two hooks doing the same thing: {command}.",
+      "why": "The work runs twice, which takes time and can write things twice.",
+      "ignore": "Nothing breaks; it is just slower.",
+      "todo": "Open {file} and keep one copy of this hook.",
+      "glossary": [
+        "hook"
+      ]
+    },
+    "acp_hook_missing": {
+      "title": "The hook that links skills into worktrees is not installed",
+      "what": "{file} has no acp hook that runs when a session starts.",
+      "why": "Without it, a new worktree does not get its skills on its own.",
+      "ignore": "Each new worktree needs acp link by hand.",
+      "todo": "Preview with the command below, then run acp hooks install (it keeps a backup).",
+      "glossary": [
+        "hook",
+        "worktree",
+        "skill",
+        "backup"
+      ]
+    },
+    "acp_hook_legacy": {
+      "title": "acp's hook still uses the old Python version",
+      "what": "{file} still calls the old acp written in Python.",
+      "why": "The old version will be removed, and the hook breaks then.",
+      "ignore": "The hook keeps running until the Python version is removed.",
+      "todo": "Run acp hooks install to replace it with the current hook (it keeps a backup).",
+      "glossary": [
+        "hook",
+        "backup"
+      ]
+    },
+    "acp_hook_stale": {
+      "title": "acp's hook points to a program that is gone",
+      "what": "{file} calls acp at {binary}, but that file is gone.",
+      "why": "Each session start the hook fails and the worktree gets no skills.",
+      "ignore": "New worktrees do not get their skills on their own, and you see hook errors.",
+      "todo": "Run acp hooks install to point the hook at the current acp (it keeps a backup).",
+      "glossary": [
+        "hook",
+        "worktree"
+      ]
+    },
+    "mcp_command_missing": {
+      "title": "MCP server {server} cannot run",
+      "what": "In {source}, MCP server {server} needs the program {command}, but it cannot be found.",
+      "why": "The agent cannot use this server's tools.",
+      "ignore": "Each session may show an MCP connection error.",
+      "todo": "Reinstall {command}, or remove server {server} from the config if you no longer use it.",
+      "glossary": [
+        "MCP"
+      ]
+    },
+    "global_skill_drift": {
+      "title": "Account-wide skills do not match global-skills.json",
+      "what": "{count} changes are needed for the skill folders of your account (~/.claude, ~/.codex, ...) to match global-skills.json.",
+      "why": "Account-wide skills reach every project; when they drift the agent lacks or has extra skills.",
+      "ignore": "Your choice in global-skills.json does not take effect.",
+      "todo": "Preview with the command below, then run acp global.",
+      "glossary": [
+        "skill"
+      ]
+    },
+    "skill_link_broken": {
+      "title": "The link of skill {skill} is broken",
+      "what": "In {home}, skill {skill} is a link to a place that no longer exists.",
+      "why": "The agent may report an error when it reads its skill list.",
+      "ignore": "This skill cannot be used.",
+      "todo": "If there is a fix command below, run it. Otherwise delete the link {home}/{skill} yourself.",
+      "glossary": [
+        "skill",
+        "link"
+      ]
+    },
+    "skill_dir_without_skill_md": {
+      "title": "Folder {skill} is not a skill",
+      "what": "{home} has a folder {skill} without a SKILL.md file.",
+      "why": "An agent treats a folder as a skill only when it has a SKILL.md.",
+      "ignore": "The folder is ignored.",
+      "todo": "Add a SKILL.md if it is a skill, or move the folder elsewhere.",
+      "glossary": [
+        "skill"
+      ]
+    },
+    "skill_copy_drift": {
+      "title": "{count} skills have different copies across agents",
+      "what": "The skills {skills} have their own copies in {homes}, and their contents differ.",
+      "why": "Each agent follows the copy in its own folder, so the same skill behaves differently from agent to agent.",
+      "ignore": "The agents keep using different copies; an agent holding an old copy misses the changes.",
+      "todo": "For an AgentKit skill (its name starts with ak-), update AgentKit for the agent holding the old copy. For your own skill, pick one copy, put it in the control plane's skills/, declare it in global-skills.json and run acp global.",
+      "glossary": [
+        "skill",
+        "Claude Code",
+        "Codex"
+      ]
+    },
+    "plugin_runtime_unsupported": {
+      "title": "Plugin {plugin} of {project} is declared wrongly",
+      "what": "In projects/{project}.json, plugin {plugin} says runtime {runtime}. acp manages only Claude Code plugins, named <plugin>@<marketplace>.",
+      "why": "With a wrong declaration acp cannot install or check this plugin, so the project may lack a plugin you think it has.",
+      "ignore": "This plugin is skipped by every sync and scan.",
+      "todo": "Fix the plugins entry in projects/{project}.json: runtime is claude and name looks like <plugin>@<marketplace>, for example pstack@cursor-plugins.",
+      "glossary": [
+        "plugin",
+        "Claude Code"
+      ]
+    },
+    "plugin_not_installed": {
+      "title": "Plugin {plugin} is not installed for {project}",
+      "what": "Project {project} declares plugin {plugin}{pin_text}, but Claude Code records no project-scope install of it for {checkout}.",
+      "why": "Without the plugin the agent in this project lacks the commands, skills and rules it brings.",
+      "ignore": "The agent still runs, without plugin {plugin}.",
+      "todo": "Open a terminal in {checkout} and run: {command}. Or run acp sync {project} in the Python control plane.",
+      "glossary": [
+        "plugin",
+        "Claude Code"
+      ]
+    },
+    "plugin_not_enabled": {
+      "title": "Plugin {plugin} of {project} is not enabled",
+      "what": "Plugin {plugin} is installed at project scope (version {installed}), but {settings} does not enable it (enabledPlugins).",
+      "why": "Claude Code does not load an installed plugin in this project until it is enabled.",
+      "ignore": "The agent in {project} still lacks plugin {plugin}.",
+      "todo": "Open a terminal in {checkout} and run: {command}.",
+      "glossary": [
+        "plugin",
+        "Claude Code"
+      ]
+    },
+    "plugin_version_drift": {
+      "title": "Plugin {plugin} of {project} is not at the pinned version",
+      "what": "The project has plugin {plugin} {installed} installed, while projects/{project}.json pins {pin}.",
+      "why": "When the install differs from the pin, another machine or session may run a different plugin than you, and it is hard to tell where a problem comes from.",
+      "ignore": "The plugin keeps running at {installed}; the pin in the manifest is no longer true.",
+      "todo": "Open a terminal in {checkout} and run: {command}. Then set version in projects/{project}.json to the version you installed. acp does not change plugin versions on its own.",
+      "glossary": [
+        "plugin",
+        "Claude Code"
+      ]
+    },
+    "plugin_user_scope_enabled": {
+      "title": "Plugin {plugin} is still enabled for the whole machine",
+      "what": "Project {project} declares plugin {plugin} at project scope, but {settings} still enables it at user scope, which means every folder on this machine.",
+      "why": "A plugin enabled for the whole machine loads into every project, including those that do not declare it, and may run a different version than the project pins.",
+      "ignore": "Other projects still see plugin {plugin}; the project-scope and machine-wide copies can drift apart.",
+      "todo": "Run: {command}. acp does not disable user-scope plugins on its own.",
+      "glossary": [
+        "plugin",
+        "Claude Code"
+      ]
+    },
+    "check_timed_out": {
+      "title": "The {check} check took too long",
+      "what": "The {check} check did not finish within {seconds} seconds, so it was skipped.",
+      "why": "This scan has no result for that part.",
+      "ignore": "There may be a problem in that part you have not seen.",
+      "todo": "Scan again later. If it is slow every time, check whether the machine or its disk is busy.",
+      "glossary": []
+    },
+    "check_failed": {
+      "title": "The {check} check failed",
+      "what": "The {check} check stopped half way because of an acp error: {error}.",
+      "why": "This scan has no result for that part; the other parts were still checked.",
+      "ignore": "There may be a problem in that part you have not seen.",
+      "todo": "Scan again. If the error repeats, report it with this line so acp gets fixed.",
+      "glossary": []
+    },
+    "bot_source_outdated": {
+      "title": "The AgentKit skill source for bots is not at the chosen version",
+      "what": "The source install of kit {kit} for {target}, where bots get their ak-* skills, is at {installed}, while the chosen version is {pin}.",
+      "why": "Every bot takes its skills from this source; when it is old, bots use old skills or lack some.",
+      "ignore": "The bots keep the skills of the old version, or have none if the source was never installed.",
+      "todo": "Preview with the command below, then run acp bots sync.",
+      "glossary": [
+        "AgentKit",
+        "skill"
+      ]
+    },
+    "bot_links_drift": {
+      "title": "The AgentKit skills of bot {bot} do not match bot-homes.json",
+      "what": "The skills folder of bot {bot} ({home}) needs {count} changes: {missing} ak-* skills are missing, {outdated} need a refresh from the source and {stale} were placed by acp but are no longer selected.",
+      "why": "A bot only sees the skills in its skills folder; when they drift the bot lacks skills, has extra ones or uses old ones.",
+      "ignore": "Bot {bot} does not have the ak-* skills you selected.",
+      "todo": "Preview with the command below, then run acp bots sync.",
+      "glossary": [
+        "skill"
+      ]
+    },
+    "bot_link_blocked": {
+      "title": "Something else holds the place of skill {skill} in bot {bot}",
+      "what": "{path} holds something acp did not make (someone else's folder or link, or a SKILL.md edited by hand), so acp does not put AgentKit's {skill} there.",
+      "why": "acp does not delete or overwrite what it did not make; this may be your own edited copy.",
+      "ignore": "Bot {bot} uses the copy that is there instead of AgentKit's {skill}.",
+      "todo": "If you no longer need that copy, rename it or move it elsewhere, then run acp bots sync; to keep it, add {skill} to agentkit.exclude in bot-homes.json.",
+      "glossary": [
+        "skill"
+      ]
+    },
+    "bot_home_invalid": {
+      "title": "A bot home in bot-homes.json cannot be used",
+      "what": "{home}: {problem}.",
+      "why": "acp only puts skills into a folder with a bot.json whose agent is claude or codex, and never writes through a symbolic link.",
+      "ignore": "This bot gets no AgentKit skills from acp.",
+      "todo": "Fix the folder or its bot.json, or unregister it with acp bots remove <folder> --apply.",
+      "glossary": [
+        "skill"
+      ]
+    }
+  },
+  "glossary": {
+    "AgentKit": "Ready-made skills and agents for AI agents, installed into each project with the ak tool.",
+    "skill": "A package of instructions (a folder with a SKILL.md) that teaches an AI agent one specific job.",
+    "worktree": "A second working copy of the same project, so you can work on several branches at once without them getting in each other's way.",
+    "Beta channel": "Prereleases. The newest features always land here first, but you may run into some bugs.",
+    "Stable channel": "Official releases, tested more and with fewer surprises.",
+    "Claude Code": "Anthropic's AI coding agent, which runs in a terminal or an app.",
+    "Codex": "OpenAI's AI coding agent.",
+    "Git": "The tool that keeps the history of changes to source code.",
+    "commit": "One saved set of changes in Git's history.",
+    "hook": "A command that runs on its own when something happens, for example when you start a new session.",
+    "MCP": "A way for AI agents to use outside tools (Model Context Protocol).",
+    "backup": "A copy made before a change, kept in runtime/backups so you can get it back.",
+    "link": "A shortcut (symlink) that points to a file or folder elsewhere, so nothing has to be copied.",
+    "plugin": "A Claude Code extension (commands, skills, agents, hooks, rules) from a marketplace; it can be enabled for the whole machine (user scope) or for one project."
+  }
+}

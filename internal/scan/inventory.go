@@ -45,13 +45,18 @@ func Inventory() *core.Object {
 		if err == nil {
 			skills = len(entries)
 		}
-		homes = append(homes, core.Obj("runtime", rt, "label", runtimeLabels[rt], "folder", dir,
+		homes = append(homes, core.Obj("runtime", rt, "label", runtimeLabel(rt), "folder", dir,
 			"exists", statErr == nil, "skills", skills))
 	}
 	return core.Obj("settings", files, "mcp", servers, "homes", homes)
 }
 
-var runtimeLabels = map[string]string{
-	"claude": "Claude Code", "codex": "Codex", "pi": "Pi", "omp": "OMP",
-	"pi-ak": "Pi (hồ sơ pi-ak)", "pi-omp": "Pi (hồ sơ pi-omp)",
+var runtimeLabels = map[string]string{"claude": "Claude Code", "codex": "Codex", "pi": "Pi", "omp": "OMP"}
+
+// runtimeLabel names an agent home for people; a Pi profile home says which profile it is.
+func runtimeLabel(rt string) string {
+	if rt == "pi-ak" || rt == "pi-omp" {
+		return "Pi (" + core.T("profile ", "hồ sơ ") + rt + ")"
+	}
+	return runtimeLabels[rt]
 }
