@@ -191,6 +191,35 @@ func TestSyncInstallsManifestPluginAndStatusFollows(t *testing.T) {
 	}
 }
 
+// doctor reports a plugin rule missing behind a .claude/rules folder that is a foreign symlink.
+func TestDoctorReportsRuleMissingThroughLinkedParent(t *testing.T) {
+	f := testkit.New(t)
+	f.Manifest("demo", `{"id": "demo", "skills": [{"name": "herdr", "runtimes": ["claude", "codex"]}],
+  "agentkit": {"kit": "engineer", "channel": "beta", "targets": ["claude-code", "codex"], "skills": "all"},
+  "plugins": [{"name": "pstack@cursor-plugins", "runtime": "claude", "rules": ["pstack-models"]}]}`)
+	f.Write(filepath.Join(f.CP, "rules/pstack-models.md"), "models")
+	mustOK(t, acp(t, f, "", "sync", "--all"))
+	if r := acp(t, f, "", "doctor"); r.code != 0 {
+		t.Fatalf("doctor after sync: %d\n%s", r.code, r.stdout)
+	}
+	elsewhere := filepath.Join(f.Base, "elsewhere-rules")
+	if err := os.Rename(filepath.Join(f.Repo, ".claude/rules"), elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(filepath.Join(elsewhere, "pstack-models.md"))
+	f.Symlink(elsewhere, filepath.Join(f.Repo, ".claude/rules"))
+	want := "cannot link rule pstack-models"
+	if r := acp(t, f, "", "sync", "demo"); r.code != 1 || !strings.Contains(r.stdout, want) {
+		t.Fatalf("sync through a linked rules folder: %d\n%s", r.code, r.stdout)
+	}
+	if f.Exists(filepath.Join(elsewhere, "pstack-models.md")) {
+		t.Fatal("acp wrote through the linked rules folder")
+	}
+	if r := acp(t, f, "", "doctor"); r.code != 1 || strings.Contains(r.stdout, "✓") || !strings.Contains(r.stdout, want) {
+		t.Fatalf("doctor with the rule missing behind the link: %d\n%s", r.code, r.stdout)
+	}
+}
+
 func TestMalformedManifest(t *testing.T) {
 	f := testkit.New(t)
 	f.Write(filepath.Join(f.CP, "projects/demo.json"), "{bad")

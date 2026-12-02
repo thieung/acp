@@ -263,3 +263,46 @@ func TestStatusNotHealthyWhilePluginMissing(t *testing.T) {
 }
 
 func fmtAny(o *Object, key string) any { v, _ := o.Get(key); return v }
+
+// A .claude/rules folder that is a symlink acp did not make is never written through, but a
+// declared rule missing behind it is an issue for sync and keeps status red.
+func TestSyncPluginsLinkedRulesFolderCannotHideMissingRule(t *testing.T) {
+	f := pluginFixture(t)
+	f.registry(`{"scope": "project", "projectPath": "` + f.repo + `", "version": "1.0.0"}`)
+	f.write(filepath.Join(f.repo, ".claude/settings.json"), `{"enabledPlugins": {"pstack@cursor-plugins": true}}`)
+	e := NewEngine(f.root)
+	if s := issues(e.SyncProject(context.Background(), f.project(), SyncOpts{Native: true})); s != "" {
+		t.Fatalf("first sync: %s", s)
+	}
+	if !e.ProjectStatus(f.project()).Bool("healthy") {
+		t.Fatal("status not healthy after the first sync")
+	}
+	// Move .claude/rules outside the checkout without the rule and link it back.
+	elsewhere := filepath.Join(f.base, "elsewhere-rules")
+	if err := os.Rename(filepath.Join(f.repo, ".claude/rules"), elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(filepath.Join(elsewhere, "pstack-models.md"))
+	f.symlink(elsewhere, filepath.Join(f.repo, ".claude/rules"))
+
+	logs := e.SyncProject(context.Background(), f.project(), SyncOpts{Native: true})
+	want := "parent .claude/rules is a symlink acp does not manage; cannot link rule pstack-models"
+	if s := issues(logs); !strings.Contains(s, want) {
+		t.Fatalf("sync issues: %q", s)
+	}
+	if f.Exists(filepath.Join(elsewhere, "pstack-models.md")) {
+		t.Fatal("acp wrote through the linked rules folder")
+	}
+	info := e.ProjectStatus(f.project())
+	if notes := strings.Join(info.Strings("notes"), "\n"); info.Bool("healthy") || !strings.Contains(notes, want) {
+		t.Fatalf("status: healthy=%v notes:\n%s", info.Bool("healthy"), notes)
+	}
+	// The rule reached through the link is fine.
+	f.symlink(filepath.Join(f.cp, "rules/pstack-models.md"), filepath.Join(elsewhere, "pstack-models.md"))
+	if s := issues(e.SyncProject(context.Background(), f.project(), SyncOpts{Native: true})); s != "" {
+		t.Fatalf("sync with the rule behind the link: %s", s)
+	}
+	if !e.ProjectStatus(f.project()).Bool("healthy") {
+		t.Fatalf("status with the rule behind the link: %v", e.ProjectStatus(f.project()).Strings("notes"))
+	}
+}

@@ -267,17 +267,33 @@ func (p *Project) pluginRules() map[string]string {
 // manifest no longer declares. Real files and links acp did not make are left alone.
 func (s *session) planRules(p *Project) []op {
 	const rel = ".claude/rules"
-	if s.linkedAncestor(rel + "/x") {
-		return nil
-	}
 	rulesDir := s.e.Root.Rules()
 	wanted := p.pluginRules()
-	tracked := s.e.Tracked(s.dir)
 	names := make([]string, 0, len(wanted))
 	for n := range wanted {
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	if parent := s.linkedParent(rel + "/x"); parent != "" {
+		// acp never writes through a linked folder, but a rule missing behind it must still
+		// keep the project out of the green: check each one read-only through the link.
+		for _, name := range names {
+			source := filepath.Join(rulesDir, name+".md")
+			if !isFile(source) {
+				s.log.Issue("rule '%s' of plugin %s is missing from %s", name, wanted[name], rulesDir)
+				continue
+			}
+			key := rel + "/" + name + ".md"
+			if exists(s.abs(key)) && realPath(s.abs(key)) == realPath(source) {
+				continue
+			}
+			s.log.Issue("parent %s is a symlink acp does not manage; cannot link rule %s (%s -> %s)",
+				parent, name, key, source)
+			s.log.Fact("foreign_link", parent)
+		}
+		return nil
+	}
+	tracked := s.e.Tracked(s.dir)
 	var ops []op
 	for _, name := range names {
 		key := rel + "/" + name + ".md"
