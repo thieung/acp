@@ -7,22 +7,67 @@ reaches into every git worktree.
 acp is a single Go binary for macOS and Linux (arm64, amd64). It has three faces: the
 terminal, a local web dashboard, and a read-only MCP server for agents.
 
+## Prerequisites
+
+- macOS or Linux, arm64 or amd64.
+- `git`. On macOS without it, `acp setup install-clt --apply` opens Apple's installer for the
+  Command Line Tools.
+- [Claude Code](https://docs.claude.com/en/docs/claude-code) and/or Codex, the agents acp sets
+  up projects for.
+- For the AgentKit layer: the AgentKit `ak` CLI and an AgentKit account or licence.
+  `acp setup install-ak --apply` runs AgentKit's official installer, and `acp setup` shows
+  whether `ak` is installed and signed in. Without AgentKit, add repos with
+  `acp add --no-agentkit`: acp still links your personal skills into every repo and worktree.
+
+## Quickstart
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/thieung/acp/main/install.sh | sh   # also runs acp init
+acp init                         # create or adopt ~/agent-control-plane (safe to rerun)
+acp setup install-ak --apply     # optional: AgentKit's ak CLI, then `acp setup login`
+acp add ~/code/my-repo           # add a repo and sync it once (--no-agentkit without ak)
+acp sync                         # inside the repo or any of its worktrees, later on
+acp status                       # what each repo and worktree has, and what drifted
+```
+
+`acp scan` explains anything that looks off in plain language, and `acp web` opens the same
+fleet in a local dashboard.
+
 ## Install
 
 ```bash
-gh release download <tag> -R thieung/acp -p install.sh -O - | sh
-# once the repository is public:
+# newest release
+curl -fsSL https://raw.githubusercontent.com/thieung/acp/main/install.sh | sh
+# a specific release; tags are listed on https://github.com/thieung/acp/releases
 curl -fsSL https://github.com/thieung/acp/releases/download/<tag>/install.sh | sh
+# or with the GitHub CLI
+gh release download <tag> -R thieung/acp -p install.sh -O - | sh
 ```
 
 The installer:
-1. Picks the archive for your machine from `checksums.txt` and checks its sha256.
+1. Picks the archive for your machine from the release's `checksums.txt` and checks its sha256.
 2. Puts `acp` in `~/.local/bin` (`ACP_INSTALL_DIR`).
 3. Runs `acp init`.
 
-It only replaces an earlier acp binary or a link to the old Python `scripts/acp`; anything else at that path stops it. `ACP_VERSION` picks a tag, and `ACP_NO_INIT=1` skips init.
+Without `ACP_VERSION` it installs the newest release, prereleases included; `... | ACP_VERSION=<tag> sh`
+picks one. It downloads through `gh` when `gh` is installed and signed in, otherwise with curl.
+It only replaces an earlier acp binary or a link to the old Python `scripts/acp`; anything else
+at that path stops it. `ACP_NO_INIT=1` skips init. To update acp, run the installer again.
 
 From source: `go build -o ~/.local/bin/acp ./cmd/acp` (Go 1.26).
+
+### Linux and VPS
+
+- Sign in to AgentKit without a browser or prompt: `ak login --license-key <key> --device-name
+  <name>` (the device name defaults to the hostname), or pipe an API key to
+  `acp setup login --api-key-stdin`.
+- `acp web` listens on `127.0.0.1` only and does not accept other hosts. To use it from your
+  laptop, forward the same port over SSH, then open the `sign in:` URL that acp prints:
+
+  ```bash
+  ssh -L 8780:127.0.0.1:8780 you@your-vps     # on your laptop
+  acp web --no-open --print-url                # on the VPS, in that SSH session
+  ```
 
 ## Use
 
@@ -284,6 +329,22 @@ Releases attach the DMG only when it is signed with a Developer ID and notarized
 signing, the secrets the maintainer supplies and removing the app are covered in
 [desktop/README.md](desktop/README.md).
 
+## Uninstall
+
+```bash
+acp hooks uninstall              # if you installed the session-start hooks
+acp status                       # lists the project ids
+acp remove <id> --yes            # per project: drop it from the fleet and remove acp's links
+acp unlink [path]                # any checkout or worktree that still has acp links
+claude mcp remove --scope user acp; codex mcp remove acp   # if you ran acp connect --apply
+rm ~/.local/bin/acp              # or the ACP_INSTALL_DIR you chose
+rm -rf ~/agent-control-plane ~/.config/acp   # the control plane and its recorded location
+```
+
+acp never removes what AgentKit installed in a repo; use `ak` for that. If your control plane
+is in git or somewhere other than `~/agent-control-plane`, keep or delete that folder as you
+see fit. The desktop app is removed as described in [desktop/README.md](desktop/README.md).
+
 ## Develop
 
 ```bash
@@ -317,3 +378,7 @@ Pushing a tag `v*` runs the release workflow on GitHub Actions:
 4. When the signing and notary secrets exist, it builds, notarizes and smokes `acp.app`. Then it attaches the DMG and `desktop-checksums.txt`.
 
 `site/index.html` is the bilingual guide (English and Vietnamese); open it in a browser.
+
+## License
+
+acp is released under the [MIT License](LICENSE).

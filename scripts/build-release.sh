@@ -26,6 +26,7 @@ for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
   (cd "$root" && CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
     -ldflags "-s -w -X github.com/thieung/acp/internal/commands.Version=$tag" \
     -o "$work/acp" ./cmd/acp)
+  cp "$root/LICENSE" "$work/LICENSE"
   tar -C "$dist" -czf "$dist/$name.tar.gz" "$name"
   rm -rf "$work"
 done
