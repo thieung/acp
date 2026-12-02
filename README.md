@@ -39,9 +39,9 @@ fleet in a local dashboard.
 # newest release
 curl -fsSL https://raw.githubusercontent.com/thieung/acp/main/install.sh | sh
 # a specific release; tags are listed on https://github.com/thieung/acp/releases
-curl -fsSL https://github.com/thieung/acp/releases/download/<tag>/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/thieung/acp/main/install.sh | ACP_VERSION=<tag> sh
 # or with the GitHub CLI
-gh release download <tag> -R thieung/acp -p install.sh -O - | sh
+gh release download <tag> -R thieung/acp -p install.sh -O - | ACP_VERSION=<tag> sh
 ```
 
 The installer:
@@ -49,8 +49,8 @@ The installer:
 2. Puts `acp` in `~/.local/bin` (`ACP_INSTALL_DIR`).
 3. Runs `acp init`.
 
-Without `ACP_VERSION` it installs the newest release, prereleases included; `... | ACP_VERSION=<tag> sh`
-picks one. It downloads through `gh` when `gh` is installed and signed in, otherwise with curl.
+Without `ACP_VERSION` it installs the newest release, prereleases included, whichever release the
+script itself came from; only `ACP_VERSION=<tag>` installs a specific one. It downloads through `gh` when `gh` is installed and signed in, otherwise with curl.
 It only replaces an earlier acp binary or a link to the old Python `scripts/acp`; anything else
 at that path stops it. `ACP_NO_INIT=1` skips init. To update acp, run the installer again.
 

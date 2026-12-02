@@ -2,10 +2,11 @@
 # Install acp from a GitHub release, then run `acp init`.
 #
 #   curl -fsSL https://raw.githubusercontent.com/thieung/acp/main/install.sh | sh
-#   curl -fsSL https://github.com/thieung/acp/releases/download/<tag>/install.sh | sh
-#   gh release download <tag> -R thieung/acp -p install.sh -O - | sh
+#   curl -fsSL https://raw.githubusercontent.com/thieung/acp/main/install.sh | ACP_VERSION=<tag> sh
+#   gh release download <tag> -R thieung/acp -p install.sh -O - | ACP_VERSION=<tag> sh
 #
-# Without ACP_VERSION it installs the newest release. When gh is installed and signed in it
+# Without ACP_VERSION it installs the newest release, even when this copy came from an older
+# release; only ACP_VERSION pins one. When gh is installed and signed in it
 # downloads through gh, otherwise through curl from github.com.
 #
 # ACP_VERSION       release tag to install (default: the newest release, prereleases included)
