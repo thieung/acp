@@ -34,6 +34,14 @@ final class ChildEnvTests: XCTestCase {
         XCTAssertNil(env["ACP_AK"])
     }
 
+    func testTakesTheLanguageFromTheLoginShellOnly() {
+        let fromShell = childEnvironment(appEnv: appEnv, loginShell: ["ACP_LANG": "vi"])
+        XCTAssertEqual(fromShell["ACP_LANG"], "vi")
+        var launchd = appEnv
+        launchd["ACP_LANG"] = "vi"
+        XCTAssertNil(childEnvironment(appEnv: launchd, loginShell: [:])["ACP_LANG"])
+    }
+
     func testPathFallbackWhenTheProbeIsEmpty() {
         let env = childEnvironment(appEnv: appEnv, loginShell: ["PATH": "", "ACP_ROOT": ""])
         XCTAssertEqual(env["PATH"], "/Users/u/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin")

@@ -9,8 +9,8 @@ Code and Codex. The shell holds no business logic:
 
 Children get an allow-listed environment: `HOME`, `USER`, `LANG`… from the app, and `PATH`,
 `ACP_ROOT`, `XDG_CONFIG_HOME`, the agent homes (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`…), the proxy
-variables (`HTTPS_PROXY`, `NO_PROXY`… in both cases) and `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`
-from your login shell. `ACP_*`, `AK_*`, `AGENTKIT_*` and `DYLD_*` from launchd never reach acp.
+variables (`HTTPS_PROXY`, `NO_PROXY`… in both cases), `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS` and
+`ACP_LANG` (the dashboard's language) from your login shell. `ACP_*`, `AK_*`, `AGENTKIT_*` and `DYLD_*` from launchd never reach acp.
 acp web stops when the app quits or crashes, because the app holds its stdin.
 
 Quitting closes acp web's stdin, waits up to 10 s for it to exit, then stops it. Before that the

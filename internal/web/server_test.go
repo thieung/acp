@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -189,6 +190,50 @@ func TestIndexCarriesTheSecurityHeaders(t *testing.T) {
 	}
 	if code, _, h := c.do("GET", "/fonts/lexend.woff", nil, nil); code != 200 || h.Get("Content-Type") != "font/woff" {
 		t.Fatalf("font: %d %s", code, h.Get("Content-Type"))
+	}
+}
+
+// TestPageAndExplainFollowTheLanguage: the page is English unless acp web runs with ACP_LANG=vi or a
+// Vietnamese locale; then <html lang> tells app.js, and the glossary and errors are Vietnamese too.
+func TestPageAndExplainFollowTheLanguage(t *testing.T) {
+	f := testkit.New(t)
+	for _, tc := range []struct {
+		env, value, lang, title, term, channel, err string
+	}{
+		{"", "", "en", "<title>acp – dashboard</title>", "Beta channel", "channel", "no scan yet"},
+		{"LANG", "en_US.UTF-8", "en", "<title>acp – dashboard</title>", "Beta channel", "channel", "no scan yet"},
+		{"ACP_LANG", "vi", "vi", "<title>acp – bảng điều khiển</title>", "kênh Beta", "kênh", "chưa quét lần nào"},
+		{"LC_ALL", "vi_VN.UTF-8", "vi", "<title>acp – bảng điều khiển</title>", "kênh Beta", "kênh", "chưa quét lần nào"},
+	} {
+		t.Run(tc.lang+"/"+tc.env, func(t *testing.T) {
+			if tc.env != "" {
+				t.Setenv(tc.env, tc.value)
+			}
+			c := start(t, f, nil)
+			code, body, _ := c.do("GET", "/", nil, nil)
+			page := string(body)
+			if code != 200 || !strings.Contains(page, `<html lang="`+tc.lang+`">`) || !strings.Contains(page, tc.title) {
+				t.Fatalf("index: %d\n%s", code, page)
+			}
+			c.signIn()
+			_, body, _ = c.do("GET", "/api/explain", nil, nil)
+			if !strings.Contains(string(body), `"term":"`+tc.term+`"`) {
+				t.Fatalf("glossary lacks %q: %s", tc.term, body)
+			}
+			_, body, _ = c.do("GET", "/api/explain?code=pin_missing", nil, nil)
+			var ex struct{ Code, Title string }
+			if json.Unmarshal(body, &ex) != nil || ex.Code != "pin_missing" || !strings.Contains(ex.Title, tc.channel) {
+				t.Fatalf("explain: %s", body)
+			}
+			if code, body, _ := c.do("GET", "/api/scan", nil, nil); code != http.StatusNotFound || !strings.Contains(string(body), tc.err) {
+				t.Fatalf("scan before any scan: %d %s", code, body)
+			}
+		})
+	}
+	html, _ := fs.ReadFile(staticFS, "static/index.html")
+	if got := indexVI.Replace(string(html)); strings.Count(got, "lang=\"vi\"") != 1 || strings.Contains(got, "dashboard") ||
+		strings.Contains(got, "needs JavaScript") {
+		t.Fatalf("indexVI no longer matches index.html:\n%s", got)
 	}
 }
 
@@ -742,7 +787,7 @@ func TestLoginTimeoutStopsAk(t *testing.T) {
 	c := start(t, f, core.SelfRunner(acpBin, f.Base))
 	c.signIn()
 	code, body, _ := c.do("POST", "/api/login", map[string]string{"key": fakeKey}, nil)
-	if code != http.StatusGatewayTimeout || !strings.Contains(string(body), "quá lâu") || strings.Contains(string(body), "0s") {
+	if code != http.StatusGatewayTimeout || !strings.Contains(string(body), "too long") || strings.Contains(string(body), "0s") {
 		t.Fatalf("login past its deadline: %d %s", code, body)
 	}
 	var pid int

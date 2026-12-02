@@ -145,7 +145,7 @@ type in the file is an error, and so is a preset made for another kit than the n
 - acp warns when the session-start hooks are missing (`acp hooks install`); worktrees you add
   later link themselves only with them.
 
-The dashboard has the same flow under "Tạo dự án mới".
+The dashboard has the same flow under "New project".
 
 ## Skill presets
 
@@ -283,6 +283,11 @@ This exclude applies to that worktree only:
 `acp unlink` removes everything acp made. Every write holds a per-repo lock and has timeouts.
 
 ## Scan, web and MCP
+
+`acp scan`, `acp explain`, the MCP explanations and the dashboard are in English. Set
+`ACP_LANG=vi`, or run with a Vietnamese locale (`LANG`/`LC_ALL` starting with `vi`), for
+Vietnamese; `ACP_LANG=en` forces English. Only the wording changes: `--json` keys, finding codes,
+severities and fix commands stay the same in both languages.
 
 `acp scan` writes nothing. It checks each project, each worktree and the shared pieces (hooks, MCP servers, global skills, ak), with 20 seconds for each part. Each finding has a stable code, a severity (`error`, `warn`, `decide`, `info`) and four plain-language parts: what happened, why it matters, what happens if you ignore it, and what to do. A finding that acp can fix also carries the preview command.
 

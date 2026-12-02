@@ -182,7 +182,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			}
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/session" && !s.signedIn(r) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mở lại liên kết acp web in ra trong terminal"})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": core.T("open the acp web link printed in the terminal again", "mở lại liên kết acp web in ra trong terminal")})
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
@@ -231,7 +231,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.code == "" || subtle.ConstantTimeCompare([]byte(in.Code), []byte(s.code)) != 1 {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "mã đăng nhập đã dùng hoặc không đúng; chạy lại acp web"})
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": core.T("the sign-in code was used already or is wrong; run acp web again", "mã đăng nhập đã dùng hoặc không đúng; chạy lại acp web")})
 		return
 	}
 	s.code = ""
@@ -330,7 +330,7 @@ func (s *Server) scanResult(w http.ResponseWriter, _ *http.Request) {
 	last := s.lastScan
 	s.mu.Unlock()
 	if last == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "chưa quét lần nào"})
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": core.T("no scan yet", "chưa quét lần nào")})
 		return
 	}
 	writeJSON(w, http.StatusOK, json.RawMessage(last))
@@ -364,13 +364,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	key := bytes.TrimSpace(decoded)
 	if len(key) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "nhập API key của AgentKit"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": core.T("enter your AgentKit API key", "nhập API key của AgentKit")})
 		return
 	}
 	s.mu.Lock()
 	if s.busy {
 		s.mu.Unlock()
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "một thay đổi khác đang chạy; đợi nó xong"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": core.T("another change is running; wait for it to finish", "một thay đổi khác đang chạy; đợi nó xong")})
 		return
 	}
 	s.busy = true
@@ -387,7 +387,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	env, err := s.acp(ctx, key, "setup", "login", "--api-key-stdin")
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		writeJSON(w, http.StatusGatewayTimeout, map[string]string{"error": "đăng nhập quá lâu không xong; kiểm tra mạng rồi thử lại"})
+		writeJSON(w, http.StatusGatewayTimeout, map[string]string{"error": core.T("sign-in took too long; check the network and try again", "đăng nhập quá lâu không xong; kiểm tra mạng rồi thử lại")})
 		return
 	}
 	if err != nil {
@@ -546,7 +546,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Digest == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "xem trước thay đổi này trước khi áp dụng"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": core.T("preview this change before applying it", "xem trước thay đổi này trước khi áp dụng")})
 		return
 	}
 	key := previewKey(k.preview, in.Args)
@@ -554,12 +554,12 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	seen := s.sessions[tok][key]
 	if s.busy {
 		s.mu.Unlock()
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "một thay đổi khác đang chạy; đợi nó xong"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": core.T("another change is running; wait for it to finish", "một thay đổi khác đang chạy; đợi nó xong")})
 		return
 	}
 	if seen == "" || seen != in.Digest {
 		s.mu.Unlock()
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "đã thay đổi, xem trước lại"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": core.T("something changed; preview again", "đã thay đổi, xem trước lại")})
 		return
 	}
 	s.busy = true
@@ -583,7 +583,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		s.sessions[tok][key] = digest(env)
 	}
 	s.mu.Unlock()
-	writeJSON(w, http.StatusConflict, map[string]string{"error": "đã thay đổi, xem trước lại"})
+	writeJSON(w, http.StatusConflict, map[string]string{"error": core.T("something changed; preview again", "đã thay đổi, xem trước lại")})
 }
 
 func digest(env []byte) string {
@@ -684,6 +684,17 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if name == "/index.html" && core.Lang() == core.LangVI {
+		b = []byte(indexVI.Replace(string(b)))
+	}
 	w.Header().Set("Content-Type", ctype)
 	w.Write(b)
 }
+
+// indexVI turns the English page into the Vietnamese one; app.js reads <html lang> and renders in
+// that language. The CSP allows no inline script, so the language travels as this attribute.
+var indexVI = strings.NewReplacer(
+	`<html lang="en">`, `<html lang="vi">`,
+	`<title>acp – dashboard</title>`, `<title>acp – bảng điều khiển</title>`,
+	`<noscript>acp web needs JavaScript to run.</noscript>`, `<noscript>acp web cần JavaScript để chạy.</noscript>`,
+)
