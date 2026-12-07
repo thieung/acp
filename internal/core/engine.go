@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -22,14 +23,31 @@ type Engine struct {
 	Rename func(oldpath, newpath string) error
 	// Fault, when set, runs before every filesystem step; an error stops the run there (tests use
 	// it to simulate a crash).
-	Fault   func(step string) error
-	tracked map[string]map[string]bool
-	catalog map[string][]string
+	Fault func(step string) error
+	// renameLink moves a link made under a temporary name over an existing one (tests watch it).
+	renameLink func(oldpath, newpath string) error
+	tracked    map[string]map[string]bool
+	catalog    map[string][]string
 }
 
 func NewEngine(root *Root) *Engine {
-	return &Engine{Root: root, Now: time.Now, Rename: os.Rename, tracked: map[string]map[string]bool{}}
+	return &Engine{Root: root, Now: time.Now, Rename: os.Rename, renameLink: os.Rename,
+		tracked: map[string]map[string]bool{}}
 }
+
+// entryPoints are the runtime config files that make Claude Code or Codex run hooks. A session
+// that is already starting in the checkout picks such a file up as soon as it appears and runs
+// the hooks it names, so acp links them last, after every hook, script, agent and skill they may
+// reach for.
+var entryPoints = map[string]bool{
+	".claude/settings.json":       true,
+	".claude/settings.local.json": true,
+	".codex/config.toml":          true,
+	".codex/hooks.json":           true,
+}
+
+// IsEntryPoint reports whether rel is a runtime config file that makes a runtime run hooks.
+func IsEntryPoint(rel string) bool { return entryPoints[rel] }
 
 type opKind int
 
@@ -57,6 +75,7 @@ type session struct {
 	dry       bool
 	log       *Log
 	planned   map[string]bool
+	last      []op // entry-point ops, held back until every other stage ran
 	backfill  int
 	stopped   error
 }
@@ -217,6 +236,29 @@ func (s *session) apply(ops []op) {
 	}
 }
 
+// stage applies a plan's ops except the entry-point links, which it holds back for finishLast.
+// They count as planned right away, so a later stage does not plan them again.
+func (s *session) stage(ops []op) {
+	var now []op
+	for _, o := range ops {
+		if IsEntryPoint(o.rel) && o.kind != opUnlink {
+			s.planned[o.rel] = true
+			s.last = append(s.last, o)
+			continue
+		}
+		now = append(now, o)
+	}
+	s.apply(now)
+}
+
+// finishLast links the held-back entry points. A run stopped earlier (crash or hook timeout) makes
+// none, so a runtime never sees a config whose hooks are not linked yet.
+func (s *session) finishLast() {
+	ops := s.last
+	s.last = nil
+	s.apply(ops)
+}
+
 func (s *session) run(o op) {
 	p := s.abs(o.rel)
 	switch o.kind {
@@ -235,11 +277,13 @@ func (s *session) run(o op) {
 			s.ledger.Remove(o.rel)
 		}
 	case opLink:
-		if o.replace && lstatIsLink(p) {
-			os.Remove(p)
-		}
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err == nil {
-			err = os.Symlink(o.target, p)
+			if o.replace && lstatIsLink(p) {
+				err = s.e.swapLink(o.target, p)
+			} else {
+				// symlink(2) is atomic: the path appears with its target already set.
+				err = os.Symlink(o.target, p)
+			}
 			if err == nil {
 				return
 			}
@@ -250,6 +294,20 @@ func (s *session) run(o op) {
 	case opAdopt:
 		s.adopt(o)
 	}
+}
+
+// swapLink replaces the symlink at p atomically: it makes the new link under a temporary name in
+// the same folder and renames it over p, so p never goes missing in between.
+func (e *Engine) swapLink(target, p string) error {
+	tmp := filepath.Join(filepath.Dir(p), fmt.Sprintf(".%s.acp-tmp-%d-%d", filepath.Base(p), os.Getpid(), e.Now().UnixNano()))
+	if err := os.Symlink(target, tmp); err != nil {
+		return err
+	}
+	if err := e.renameLink(tmp, p); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // hidesLinks: worktrees get their own exclude file. The main checkout does not, like the Python
@@ -320,16 +378,18 @@ func (s *session) finish() {
 }
 
 // SyncCheckout links personal skills into a checkout and, for a worktree, mirrors the main
-// checkout's untracked agent files and drops broken links.
+// checkout's untracked agent files and drops broken links. Runtime entry points
+// (.claude/settings.json, .codex/config.toml, ...) are linked last.
 func (e *Engine) SyncCheckout(p *Project, main, dir string, log *Log, o LinkOpts) error {
 	s := e.newSession(main, dir, log, o.Dry)
-	s.apply(s.planPersonal(p))
+	s.stage(s.planPersonal(p))
 	if s.dir == s.main {
-		s.apply(s.planRules(p))
+		s.stage(s.planRules(p))
 	} else {
-		s.apply(s.planMirror(o.Adopt))
-		s.apply(s.planSweep())
+		s.stage(s.planMirror(o.Adopt))
+		s.stage(s.planSweep())
 	}
+	s.finishLast()
 	s.finish()
 	return s.stopped
 }

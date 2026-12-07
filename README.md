@@ -280,6 +280,11 @@ This exclude applies to that worktree only:
 - A worktree recreated under the same name does not reuse the old exclude.
 - The main checkout gets no exclude.
 
+The runtime entry points (`.claude/settings.json`, `.claude/settings.local.json`,
+`.codex/config.toml`, `.codex/hooks.json`) are linked last, after every hook, script, agent and
+skill they may run, so a session already starting in a new worktree never sees a config whose hooks
+are missing. A stale link is replaced by renaming a new one over it.
+
 `acp unlink` removes everything acp made. Every write holds a per-repo lock and has timeouts.
 
 ## Scan, web and MCP
