@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `acp link` and `acp sync` link a worktree's runtime entry points (`.claude/settings.json`,
+  `.claude/settings.local.json`, `.codex/config.toml`, `.codex/hooks.json`) last, after every
+  hook, script, agent, skill and `.agentkit` file. A Claude Code or Codex session already starting
+  in a new worktree picks up `settings.json` as soon as it appears; before, it could run a
+  SessionStart hook that was not linked yet ("Cannot find module .../session-init.cjs"). A run that
+  stops part way (the hook's timeout) now leaves no entry point behind. Replacing a stale link
+  makes the new link under a temporary name and renames it over the old one, so the path never
+  goes missing.
 - `acp sync` acts on the manifest's `plugins`. In the main checkout it runs
   `claude plugin install <name> --scope project` when the plugin is not installed for that
   checkout, `claude plugin enable <name> --scope project` when it is installed but disabled, and
