@@ -79,8 +79,6 @@ func (l *Ledger) Add(e LedgerEntry) error {
 
 func (l *Ledger) Remove(rel string) { delete(l.entries, rel) }
 
-func (l *Ledger) Len() int { return len(l.entries) }
-
 // Entries are sorted by path; folders after the links inside them when reversed.
 func (l *Ledger) Entries() []LedgerEntry {
 	out := make([]LedgerEntry, 0, len(l.entries))
