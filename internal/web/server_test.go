@@ -64,6 +64,15 @@ func start(t *testing.T, f *testkit.Fixture, run core.Runner) *client {
 
 func (c *client) do(method, path string, body any, hdr map[string]string) (int, []byte, http.Header) {
 	c.t.Helper()
+	code, out, h, err := c.send(method, path, body, hdr)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return code, out, h
+}
+
+// send is do without t.Fatal, for requests made off the test goroutine: t.Fatal must run on it.
+func (c *client) send(method, path string, body any, hdr map[string]string) (int, []byte, http.Header, error) {
 	var r io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -82,11 +91,11 @@ func (c *client) do(method, path string, body any, hdr map[string]string) (int, 
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		c.t.Fatal(err)
+		return 0, nil, nil, err
 	}
 	defer resp.Body.Close()
 	out, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, out, resp.Header
+	return resp.StatusCode, out, resp.Header, nil
 }
 
 func (c *client) signIn() {
@@ -754,7 +763,11 @@ func TestShutdownWaitsForASignIn(t *testing.T) {
 		return []byte(`{"schema_version":1,"kind":"acp.setup.login","data":{"login":{"authenticated":true}},"exit_code":0}`), nil
 	})
 	c.signIn()
-	go c.do("POST", "/api/login", map[string]string{"key": "ak_live_FAKEKEY0000000000"}, nil)
+	reqErr := make(chan error, 1)
+	go func() {
+		_, _, _, err := c.send("POST", "/api/login", map[string]string{"key": "ak_live_FAKEKEY0000000000"}, nil)
+		reqErr <- err
+	}()
 	<-started
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
@@ -763,6 +776,9 @@ func TestShutdownWaitsForASignIn(t *testing.T) {
 	}
 	close(release)
 	if err := c.srv.Wait(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-reqErr; err != nil {
 		t.Fatal(err)
 	}
 }
@@ -861,17 +877,19 @@ func TestRunningEndpoint(t *testing.T) {
 		t.Fatal("running after the change ended")
 	}
 
-	done := make(chan struct{})
+	reqErr := make(chan error, 1)
 	go func() {
-		defer close(done)
-		c.do("POST", "/api/login", map[string]string{"key": fakeKey}, nil)
+		_, _, _, err := c.send("POST", "/api/login", map[string]string{"key": fakeKey}, nil)
+		reqErr <- err
 	}()
 	<-started
 	if !running() {
 		t.Fatal("not running while a sign-in runs")
 	}
 	release <- struct{}{}
-	<-done
+	if err := <-reqErr; err != nil {
+		t.Fatal(err)
+	}
 	if running() {
 		t.Fatal("running after the sign-in ended")
 	}
