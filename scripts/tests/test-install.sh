@@ -39,14 +39,15 @@ grep -q 'not a release tag' "$work/out" || fail "bad version message: $(cat "$wo
 mkdir -p "$work/two"
 cp "$dist"/*.tar.gz "$work/two/"
 : >"$work/two/newer"
-for archive in $(sed 's/.* //' "$dist/checksums.txt"); do
+sed 's/.* //' "$dist/checksums.txt" >"$work/two/archives"
+while IFS= read -r archive; do
   name=$(printf '%s' "${archive%.tar.gz}" | sed "s/^acp_${built}_/acp_99.0.0_/")
   mkdir -p "$work/two/$name"
   printf 'not acp\n' >"$work/two/$name/acp"
   tar -C "$work/two" -czf "$work/two/$name.tar.gz" "$name"
   if command -v sha256sum >/dev/null 2>&1; then sum=$(sha256sum "$work/two/$name.tar.gz"); else sum=$(shasum -a 256 "$work/two/$name.tar.gz"); fi
   echo "${sum%% *}  $name.tar.gz" >>"$work/two/newer"
-done
+done <"$work/two/archives"
 cat "$work/two/newer" "$dist/checksums.txt" >"$work/two/checksums.txt"
 install_acp "file://$work/two" && fail "installed the newer release's non-acp archive"
 grep -q 'acp_99.0.0_.*does not hold an acp binary' "$work/out" || fail "newest release not chosen: $(cat "$work/out")"
