@@ -366,9 +366,10 @@ sh scripts/build-desktop.sh v0.0.0-dev && sh scripts/tests/desktop-smoke.sh dist
 
 There is no CI on GitHub. `sh scripts/verify.sh` runs every check on your machine, in a throwaway
 copy so the checkout and `dist/` stay untouched:
-1. `go vet`, `go test -race` and the installer tests on macOS.
-2. The same in a `golang` container of the `go.mod` version, as a non-root user (needs Docker, for
-   example OrbStack; `--skip-linux` leaves it out).
+1. `shellcheck` on the shell scripts (skipped with a note when it is not installed), then
+   `go vet`, `go test -race` and the installer tests on macOS.
+2. The Go and installer checks in a `golang` container of the `go.mod` version, as a non-root
+   user (needs Docker, for example OrbStack; `--skip-linux` leaves it out).
 3. `swift test`, then builds the app (signed ad hoc) and runs its smoke test, which opens the app
    for a moment (`--skip-desktop` leaves it out).
 
