@@ -149,14 +149,33 @@ func (h BotHome) SkillsDir() string {
 	return "skills"
 }
 
+// otherSkillsDirs are the skills folders acp writes for the other runtimes, relative to the home.
+// acp keeps no record of a home's previous runtime, so these are where a bot whose agent changed
+// may still have acp's skills.
+func (h BotHome) otherSkillsDirs() []string {
+	seen := map[string]bool{h.SkillsDir(): true}
+	var out []string
+	for _, rt := range BotAgents {
+		if d := (BotHome{Runtime: rt}).SkillsDir(); !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // Folder is where acp puts the home's skills.
 func (h BotHome) Folder() string { return filepath.Join(h.Path, h.SkillsDir()) }
 
 // folderProblem says why acp must not write the home's skills folder: a symlink or a file on the
 // way from the home to it.
-func (h BotHome) folderProblem() string {
+func (h BotHome) folderProblem() string { return h.pathProblem(h.SkillsDir()) }
+
+// pathProblem says why acp must not write dir (relative to the home): a symlink or a file on the
+// way from the home to it.
+func (h BotHome) pathProblem(dir string) string {
 	p := h.Path
-	for _, part := range strings.Split(filepath.ToSlash(h.SkillsDir()), "/") {
+	for _, part := range strings.Split(filepath.ToSlash(dir), "/") {
 		p = filepath.Join(p, part)
 		rel := filepath.ToSlash(strings.TrimPrefix(p, h.Path+string(filepath.Separator)))
 		switch {
@@ -503,7 +522,38 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 			log.Issue("cannot remove %s: %v", p, err)
 		}
 	}
+	if len(available) > 0 && hold == "" {
+		e.removePreviousRuntimeSkills(st, log, dry)
+	}
 	return st
+}
+
+// removePreviousRuntimeSkills removes acp's skill folders (isBotSkill: real folders with acp's
+// marker) from the skills folders of the other runtimes, where a bot whose agent changed (codex to
+// antigravity, or claude to antigravity and back) still has them. Anything else there, such as
+// Orca's links, a folder without acp's marker or a symlink, stays, and so do the folders. Each
+// removal is listed under Stale as <folder>/<name>, relative to the home.
+func (e *Engine) removePreviousRuntimeSkills(st *BotHomeState, log *Log, dry bool) {
+	h, anchor := st.Home, e.Root.BotSkills()
+	for _, rel := range h.otherSkillsDirs() {
+		dir := filepath.Join(h.Path, rel)
+		if h.pathProblem(rel) != "" || !isRealDir(dir) {
+			continue
+		}
+		for _, name := range sortedNames(dir) {
+			p := filepath.Join(dir, name)
+			if !isBotSkill(p, anchor) {
+				continue
+			}
+			entry := filepath.ToSlash(filepath.Join(rel, name))
+			st.Stale = append(st.Stale, entry)
+			log.Change("- %s: %s (the bot's previous agent)", h.Name, entry)
+			log.Fact("bot_links_drift", h.Path)
+			if err := removeBotSkill(p, anchor, dry); err != nil {
+				log.Issue("cannot remove %s: %v", p, err)
+			}
+		}
+	}
 }
 
 // resolveAll resolves every link on the way to p, so two spellings of one place (/tmp and

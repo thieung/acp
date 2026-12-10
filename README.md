@@ -256,6 +256,12 @@ acp bots remove ~/.orca/bots/scout --apply    # leave one bot out and take acp's
 - When the source did not refresh in a sync (a failed install, a missing pin or an unreadable
   lock), every home that gets skills from it is left as it is and its row has a problem. `acp
   status`, `acp doctor` and `acp scan` report bot homes too.
+- A bot whose agent changed (for example `codex` to `antigravity`, or `antigravity` to `claude`)
+  still has acp's skills in the skills folder of its previous runtime. acp keeps no record of the
+  previous agent, so a sync looks in the other runtime's skills folder of the home (`skills/` or
+  `.agents/skills/`) and removes acp's marker folders there (listed as stale, for example
+  `.agents/skills/ak-cook`). Orca's links, your folders and symlinks there stay, and so do the
+  folders. Like any removal, this waits for a usable source.
 - `acp bots remove --apply` writes `bot-homes.json` first, then takes acp's skills out of each home
   that left it. A home it cannot clean (something acp did not make in one of its skill folders) is
   reported, the other homes are still cleaned and the exit code is 1; once the cause is gone,

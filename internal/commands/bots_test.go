@@ -1090,3 +1090,82 @@ func TestBotsRemoveLeavesARegisteredHomeNamedThroughAnAliasAlone(t *testing.T) {
 	}
 	sameTree(t, before, filepath.Join(scout, "skills"), filepath.Join(f.CP, "bot-homes.json"))
 }
+
+// A bot whose agent changed keeps acp's skills in the skills folder of its previous runtime until a
+// sync removes them: antigravity to codex cleans .agents/skills, claude to antigravity cleans
+// skills/. Only acp's marker folders go; Orca's links, the user's folders and symlinks there stay,
+// and so do the folders themselves.
+func TestBotsSyncRemovesAcpSkillsLeftByThePreviousAgent(t *testing.T) {
+	f := testkit.New(t)
+	botHomes(t, f)
+	home, orcaSkill := antigravityHome(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	agents, skills := filepath.Join(home, ".agents/skills"), filepath.Join(home, "skills")
+	xsrc, csrc := filepath.Join(botSource(f), ".agents/skills"), filepath.Join(botSource(f), ".claude/skills")
+	botSkill(t, f, filepath.Join(agents, "ak-cook"), filepath.Join(xsrc, "ak-cook"))
+	mine := filepath.Join(agents, "my-skill")
+	f.Write(filepath.Join(mine, "SKILL.md"), "mine")
+	link := filepath.Join(agents, "ak-link")
+	f.Symlink(filepath.Join(xsrc, "ak-cook"), link)
+	others := func() map[string]string { return testkit.Fingerprint(orcaSkill, mine, link) }
+	before := others()
+	agent := func(name string) {
+		f.Write(filepath.Join(home, "bot.json"), `{"name": "reviewer", "agent": "`+name+`"}`)
+	}
+
+	// antigravity -> codex
+	agent("codex")
+	code, data := acpJSON(t, f, "bots")
+	if h := botHomeJSON(t, data, "reviewer"); code != 0 || fmt.Sprint(h["stale"]) != "[.agents/skills/ak-cook]" {
+		t.Fatalf("status after the switch to codex: %v", h)
+	}
+	r := mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	if !strings.Contains(r.stdout, "- reviewer: .agents/skills/ak-cook (the bot's previous agent)") || f.Exists(filepath.Join(agents, "ak-cook")) {
+		t.Fatalf("codex: acp's skill stayed in .agents/skills:\n%s", r.stdout)
+	}
+	botSkill(t, f, filepath.Join(skills, "ak-cook"), filepath.Join(xsrc, "ak-cook"))
+	sameTree(t, before, orcaSkill, mine, link)
+
+	// codex -> claude: the same folder, refreshed in place from the Claude Code copy.
+	agent("claude")
+	mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	botSkill(t, f, filepath.Join(skills, "ak-cook"), filepath.Join(csrc, "ak-cook"))
+
+	// claude -> antigravity
+	agent("antigravity")
+	r = mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	if !strings.Contains(r.stdout, "- reviewer: skills/ak-cook (the bot's previous agent)") || f.Exists(filepath.Join(skills, "ak-cook")) || !f.IsDir(skills) {
+		t.Fatalf("antigravity: acp's skill stayed in skills/ (or the folder went):\n%s", r.stdout)
+	}
+	botSkill(t, f, filepath.Join(agents, "ak-cook"), filepath.Join(xsrc, "ak-cook"))
+	sameTree(t, before, orcaSkill, mine, link)
+	code, data = acpJSON(t, f, "bots")
+	if h := botHomeJSON(t, data, "reviewer"); code != 0 || h["ok"] != true || fmt.Sprint(h["stale"]) != "[]" {
+		t.Fatalf("status after the switches: %v", h)
+	}
+}
+
+// With no usable source for the new runtime, or an --offline source not at the pin, the skills the
+// previous runtime left stay: what the home has is all it gets until a usable source exists.
+func TestBotsKeepThePreviousAgentsSkillsWhileTheSourceIsUnusable(t *testing.T) {
+	f := testkit.New(t)
+	scout, _, _ := botHomes(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	cook := filepath.Join(scout, "skills/ak-cook")
+	f.Write(filepath.Join(scout, "bot.json"), `{"name": "scout", "agent": "antigravity"}`)
+	manifest := filepath.Join(botSource(f), ".agentkit/adapters/codex/engineer/.agentkit/install-manifest.json")
+	f.Write(manifest, strings.Replace(f.Read(manifest), "3.0.0-beta.36", "3.0.0-beta.35", 1))
+	before := testkit.Fingerprint(cook)
+	r := acp(t, f, "", "bots", "sync", "--offline")
+	if r.code != 1 || strings.Contains(r.stdout, "- scout: skills/ak-cook") {
+		t.Fatalf("offline sync on a source not at the pin:\n%s", r.stdout)
+	}
+	sameTree(t, before, cook)
+	os.RemoveAll(filepath.Join(botSource(f), ".agents/skills"))
+	os.RemoveAll(filepath.Join(scout, ".agents"))
+	r = acp(t, f, "", "bots", "sync", "--offline")
+	if r.code != 1 || strings.Contains(r.stdout, "- scout: skills/ak-cook") {
+		t.Fatalf("offline sync with no codex source:\n%s", r.stdout)
+	}
+	sameTree(t, before, cook)
+}
