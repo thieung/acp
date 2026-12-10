@@ -50,3 +50,32 @@ func TestBotSkillMarkerMustPointIntoTheBotSource(t *testing.T) {
 		t.Fatal("removing the home skill touched the source")
 	}
 }
+
+// Discovery reads bot.json's agent: claude and codex homes get skills in <home>/skills (Orca links
+// them on), an antigravity home gets the codex skills in its own .agents/skills, and an agent acp
+// does not know is left alone with a problem.
+func TestBotHomesDiscoverAntigravityAndLeaveUnknownAgentsAlone(t *testing.T) {
+	bots := t.TempDir()
+	for name, agent := range map[string]string{"scout": "claude", "verifier": "codex", "reviewer": "antigravity", "odd": "gemini"} {
+		os.MkdirAll(filepath.Join(bots, name), 0o755)
+		os.WriteFile(filepath.Join(bots, name, "bot.json"), []byte(`{"agent": "`+agent+`"}`), 0o644)
+	}
+	c := ParseBotConfig(Obj("discover", []any{bots}), true)
+	byName := map[string]BotHome{}
+	for _, h := range c.BotHomes() {
+		byName[h.Name] = h
+	}
+	rev, odd := byName["reviewer"], byName["odd"]
+	if rev.Problem != "" || rev.Runtime != "antigravity" || rev.Folder() != filepath.Join(bots, "reviewer", ".agents", "skills") {
+		t.Fatalf("antigravity home: %+v folder %s", rev, rev.Folder())
+	}
+	if byName["scout"].Folder() != filepath.Join(bots, "scout", "skills") || byName["verifier"].Folder() != filepath.Join(bots, "verifier", "skills") {
+		t.Fatal("claude and codex homes must keep <home>/skills")
+	}
+	if odd.Runtime != "" || odd.Problem != `bot.json agent "gemini" is not claude, codex or antigravity` {
+		t.Fatalf("unknown agent: %+v", odd)
+	}
+	if got := BotTargets([]BotHome{rev, odd}); len(got) != 1 || got[0] != "codex" {
+		t.Fatalf("an antigravity home needs the codex target, got %v", got)
+	}
+}

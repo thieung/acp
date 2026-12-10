@@ -109,7 +109,10 @@ func printBotTable(e *Env, root *core.Root, r *core.BotReport) [][2]string {
 			notes = append(notes, [2]string{label, "- remove acp's " + n})
 		}
 		for _, n := range s.Blocked {
-			notes = append(notes, [2]string{label, "! skills/" + n + " holds something acp did not make; left alone"})
+			notes = append(notes, [2]string{label, "! " + filepath.ToSlash(filepath.Join(s.Home.SkillsDir(), n)) + " holds something acp did not make; left alone"})
+		}
+		for _, n := range s.Kept {
+			notes = append(notes, [2]string{label, "i " + filepath.ToSlash(filepath.Join(s.Home.SkillsDir(), n)) + " is a link into the bot source that acp did not make; kept (rm it if unwanted)"})
 		}
 	}
 	widths := make([]int, len(rows[0]))
@@ -159,6 +162,7 @@ func printBotNotes(e *Env, notes [][2]string, verbose bool) {
 		byLabel[n[0]] = append(byLabel[n[0]], n[1])
 	}
 	e.Printf("\n")
+	fix := false
 	for _, label := range order {
 		e.Printf("%s\n", e.Paint("1", label))
 		list := byLabel[label]
@@ -169,16 +173,24 @@ func printBotNotes(e *Env, notes [][2]string, verbose bool) {
 		for _, note := range shown {
 			sign, text := note[:1], note[2:]
 			color := "33"
-			if sign == "!" {
+			switch sign {
+			case "!":
 				color = "31"
+			case "i":
+				color = "2"
 			}
 			e.Printf("  %s %s\n", e.Paint(color, sign), text)
 		}
 		if len(list) > 5 && !verbose {
 			e.Printf("  %s\n", e.Paint("2", fmt.Sprintf("... %d more (-v)", len(list)-5)))
 		}
+		for _, note := range list {
+			fix = fix || note[:1] != "i" // a kept link is only noted; sync does not change it
+		}
 	}
-	e.Printf("%s\n", e.Paint("2", "\nfix: acp bots sync"))
+	if fix {
+		e.Printf("%s\n", e.Paint("2", "\nfix: acp bots sync"))
+	}
 }
 
 // runBotSync syncs the bot homes under the root lock and prints the logs; it reports whether
@@ -234,6 +246,10 @@ func botsEdit(e *Env, a *Args, root *core.Root) (int, error) {
 	}
 	if a.Given("preset") && !add {
 		return 0, usageErr("--preset goes with bots add")
+	}
+	if a.Bool("apply") && a.Bool("dry-run") {
+		// --dry-run belongs to bots sync; here it would be ignored and --apply would write.
+		return 0, usageErr("bots %s: --apply and --dry-run contradict each other; leave out --apply to preview", a.Str("action"))
 	}
 	if !a.Bool("apply") {
 		// A preview reads the file without the lock; --apply re-reads it under the lock.
@@ -356,11 +372,11 @@ func botsEditRun(e *Env, a *Args, root *core.Root, add bool, paths, discover []s
 	for _, h := range after.BotHomes() {
 		stay[h.Path] = true
 	}
-	var dropped []string
+	var dropped []core.BotHome
 	if before.Present {
 		for _, h := range before.BotHomes() {
 			if !stay[h.Path] {
-				dropped = append(dropped, h.Path)
+				dropped = append(dropped, h)
 			}
 		}
 	}
@@ -380,16 +396,16 @@ func botsEditRun(e *Env, a *Args, root *core.Root, add bool, paths, discover []s
 		e.Printf("  %s %s %s\n", e.Paint("2", "home"), core.TildePath(h.Path), e.Paint("2", h.Agent))
 	}
 	unlinked := []any{}
-	for _, home := range dropped {
-		names, err := core.UnlinkBotHome(root, home, !apply)
+	for _, h := range dropped {
+		names, err := core.UnlinkBotHome(root, h, !apply)
 		if err != nil {
 			return 0, err
 		}
 		for _, n := range names {
-			unlinked = append(unlinked, filepath.Join(home, "skills", n))
+			unlinked = append(unlinked, filepath.Join(h.Folder(), n))
 		}
 		if len(names) > 0 {
-			e.Printf("  %s %s: remove acp's links (%d)\n", e.Paint("33", "-"), core.TildePath(home), len(names))
+			e.Printf("  %s %s: remove acp's links (%d)\n", e.Paint("33", "-"), core.TildePath(h.Path), len(names))
 		}
 	}
 	e.Set("unlinked", unlinked)

@@ -10,9 +10,8 @@ import (
 
 // Bot homes are agent homes that are not git repos, such as Orca's ~/.orca/bots/<bot>/. They get
 // AgentKit skills only: acp installs the kit once into a source folder under its runtime folder and
-// puts the selected ak-* skills into <home>/skills/, where the bot's host loads them (Orca links each
-// one into the home's .claude/skills and .agents/skills). Hooks, rules, agents and settings stay in
-// the source folder, which no agent runs in.
+// puts the selected ak-* skills into the home's skills folder (see BotHome.Folder). Hooks, rules,
+// agents and settings stay in the source folder, which no agent runs in.
 
 // BotHomesFile registers bot homes: bot-homes.json in the control plane.
 func (r *Root) BotHomesFile() string { return filepath.Join(r.Dir, "bot-homes.json") }
@@ -122,13 +121,52 @@ type BotHome struct {
 	Path     string // absolute
 	Name     string // bot.json "name", else the folder name
 	Agent    string // bot.json "agent"
-	Runtime  string // claude or codex; "" when the agent is not one acp links skills for
+	Runtime  string // claude, codex or antigravity; "" when the agent is not one acp links skills for
 	Explicit bool   // listed in homes rather than discovered
 	Problem  string // why acp leaves this home alone
 }
 
-// Folder is where the bot's host loads its own skills.
-func (h BotHome) Folder() string { return filepath.Join(h.Path, "skills") }
+// BotAgents are the bot.json agents acp links skills for, in the order it names them.
+var BotAgents = []string{"claude", "codex", "antigravity"}
+
+// botSourceRuntimes maps a bot runtime to the AgentKit runtime whose skills its home gets.
+// AgentKit has no Antigravity target; Antigravity loads skills in the open Agent Skills layout from
+// <workspace>/.agents/skills, the folder the codex target installs, so it gets the codex skills.
+var botSourceRuntimes = map[string]string{"claude": "claude", "codex": "codex", "antigravity": "codex"}
+
+// SourceRuntime is the AgentKit runtime whose source install the home's skills come from.
+func (h BotHome) SourceRuntime() string { return botSourceRuntimes[h.Runtime] }
+
+// SkillsDir is the home's skills folder relative to the home. Orca links each real folder in a
+// bot's skills/ into the home's .claude/skills and .agents/skills for Claude Code and Codex bots, so
+// acp writes there. Antigravity bots load .agents/skills directly, the same folder as Codex
+// (SkillDirs["codex"]), so acp writes the skills there.
+func (h BotHome) SkillsDir() string {
+	if h.Runtime == "antigravity" {
+		return SkillDirs["codex"]
+	}
+	return "skills"
+}
+
+// Folder is where acp puts the home's skills.
+func (h BotHome) Folder() string { return filepath.Join(h.Path, h.SkillsDir()) }
+
+// folderProblem says why acp must not write the home's skills folder: a symlink or a file on the
+// way from the home to it.
+func (h BotHome) folderProblem() string {
+	p := h.Path
+	for _, part := range strings.Split(filepath.ToSlash(h.SkillsDir()), "/") {
+		p = filepath.Join(p, part)
+		rel := filepath.ToSlash(strings.TrimPrefix(p, h.Path+string(filepath.Separator)))
+		switch {
+		case lstatIsLink(p):
+			return rel + " is a symlink; acp does not write through it"
+		case Exists(p) && !isRealDir(p):
+			return rel + " is not a folder"
+		}
+	}
+	return ""
+}
 
 // IsBotHome reports whether a folder has a bot.json (Orca writes one in every bot home).
 func IsBotHome(dir string) bool { return isFile(filepath.Join(dir, "bot.json")) }
@@ -153,11 +191,11 @@ func readBotHome(path string, explicit bool) BotHome {
 		h.Name = n
 	}
 	h.Agent = o.String("agent")
-	switch h.Agent {
-	case "claude", "codex":
+	if _, ok := botSourceRuntimes[h.Agent]; ok {
 		h.Runtime = h.Agent
-	default:
-		h.Problem = fmt.Sprintf("bot.json agent %q is not claude or codex", h.Agent)
+	} else {
+		n := len(BotAgents) - 1
+		h.Problem = fmt.Sprintf("bot.json agent %q is not %s or %s", h.Agent, strings.Join(BotAgents[:n], ", "), BotAgents[n])
 	}
 	return h
 }
@@ -204,7 +242,7 @@ func BotTargets(homes []BotHome) []string {
 	need := map[string]bool{}
 	for _, h := range homes {
 		if h.Problem == "" {
-			need[h.Runtime] = true
+			need[h.SourceRuntime()] = true
 		}
 	}
 	var out []string
@@ -217,26 +255,39 @@ func BotTargets(homes []BotHome) []string {
 }
 
 // SyncBotSource installs or refreshes the configured kit in the bot source folder, for each target
-// at the channel's pin. The whole kit is installed; the selection applies to the links.
-func (e *Engine) SyncBotSource(ctx context.Context, c *BotConfig, targets []string, log *Log, dry bool) {
+// at the channel's pin. The whole kit is installed; the selection applies to the links. It returns
+// the targets whose install or refresh failed (every target when there is no pin to install, as
+// with a missing pin or an unreadable lock): their source may be missing, old or half written, so
+// the homes that get skills from it are left as they are.
+func (e *Engine) SyncBotSource(ctx context.Context, c *BotConfig, targets []string, log *Log, dry bool) map[string]bool {
+	failed := map[string]bool{}
 	pin := e.Root.PinnedVersion(c.Channel, c.Kit)
 	if pin == "" {
 		log.Issue("no %s/%s pin in agentkit-releases.lock.json; run `acp upgrade`", c.Channel, c.Kit)
 		log.Fact("pin_missing", c.Channel+"/"+c.Kit)
-		return
+		for _, t := range targets {
+			failed[t] = true
+		}
+		return failed
 	}
 	src := e.Root.BotSource(c.Kit, c.Channel)
 	if !dry {
 		if err := os.MkdirAll(src, 0o755); err != nil {
 			log.Issue("cannot create %s: %v", src, err)
-			return
+			for _, t := range targets {
+				failed[t] = true
+			}
+			return failed
 		}
 	}
 	ak := &akBin{}
 	k := KitSpec{Name: c.Kit, All: true, Primary: true}
 	for _, target := range targets {
-		e.syncKit(ctx, k, c.Channel, pin, src, target, ak, log, dry)
+		if _, ok := e.syncKit(ctx, k, c.Channel, pin, src, target, ak, log, dry); !ok {
+			failed[target] = true
+		}
 	}
+	return failed
 }
 
 // BotSourceState is one target of the source install.
@@ -264,9 +315,10 @@ type BotHomeState struct {
 	Wanted   int      // ak-* skills the selection gives this home
 	Linked   int      // of those, in place and current before the pass
 	Missing  []string // wanted and absent
-	Outdated []string // acp's skill folders the source changed since (or old links acp made)
+	Outdated []string // acp's skill folders the source changed since
 	Stale    []string // acp's skill folders the selection no longer wants
 	Blocked  []string // wanted names held by something acp did not make
+	Kept     []string // unwanted ak-* links into the bot source: not acp's, kept, only noted
 }
 
 // OK reports a home with nothing to change and nothing in the way.
@@ -280,9 +332,13 @@ func (s *BotHomeState) Object() *Object {
 	if s.Home.Problem != "" {
 		problem = s.Home.Problem
 	}
+	var folder any
+	if s.Home.Runtime != "" {
+		folder = s.Home.Folder()
+	}
 	return Obj("path", s.Home.Path, "name", s.Home.Name, "agent", s.Home.Agent, "runtime", s.Home.Runtime,
-		"explicit", s.Home.Explicit, "wanted", s.Wanted, "linked", s.Linked, "missing", nonNil(s.Missing),
-		"outdated", nonNil(s.Outdated), "stale", nonNil(s.Stale), "blocked", nonNil(s.Blocked), "problem", problem, "ok", s.OK())
+		"skills_folder", folder, "explicit", s.Home.Explicit, "wanted", s.Wanted, "linked", s.Linked, "missing", nonNil(s.Missing),
+		"outdated", nonNil(s.Outdated), "stale", nonNil(s.Stale), "blocked", nonNil(s.Blocked), "kept", nonNil(s.Kept), "problem", problem, "ok", s.OK())
 }
 
 // botSkillNames lists the ak-* skills of the source install for a runtime.
@@ -309,10 +365,12 @@ func (e *Engine) inAnyBotSource(c *BotConfig, name string) bool {
 
 // SyncBotHome puts the selected skills of the source install into one home's skills folder (see
 // botskill.go for the shape), refreshes the ones the source changed and removes the ones the
-// selection dropped. It never touches anything without acp's marker, a link into anything but the
-// bot source folder, or a name without the ak- prefix; a wanted name held by one is reported. With
-// dry it only reports.
-func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry bool) *BotHomeState {
+// selection dropped. It never touches anything but acp's skill folders (isBotSkill): a link is never
+// acp's, wherever it points, and a wanted name held by one is reported. With dry it only reports.
+// When this run's refresh of the home's source failed (srcFailed) it touches nothing and the home
+// has a problem; when the source has no skills for the home's runtime it removes nothing: the home
+// keeps the skills it has until a usable source exists.
+func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed bool) *BotHomeState {
 	st := &BotHomeState{Home: h}
 	label := h.Name
 	if h.Problem != "" {
@@ -320,22 +378,23 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry bool) *BotHo
 		log.Fact("bot_home_invalid", h.Path)
 		return st
 	}
-	folder := h.Folder()
-	if lstatIsLink(folder) {
-		st.Home.Problem = "skills is a symlink; acp does not write through it"
-		log.Issue("%s: %s is a symlink; acp does not write through it", label, folder)
-		log.Fact("bot_home_invalid", h.Path)
+	if srcFailed {
+		target, _ := TargetOf(h.SourceRuntime())
+		st.Home.Problem = fmt.Sprintf("the %s source install for %s did not refresh", c.Kit, target)
+		log.Fact("bot_source_outdated", target)
+		log.Issue("%s: %s; the home's skills are left as they are", label, st.Home.Problem)
 		return st
 	}
-	if Exists(folder) && !isRealDir(folder) {
-		st.Home.Problem = "skills is not a folder"
-		log.Issue("%s: %s is not a folder; left alone", label, folder)
+	folder := h.Folder()
+	if p := h.folderProblem(); p != "" {
+		st.Home.Problem = p
+		log.Issue("%s: %s/%s; left alone", label, h.Path, p)
 		log.Fact("bot_home_invalid", h.Path)
 		return st
 	}
 	anchor := e.Root.BotSkills()
-	available := e.botSkillNames(c, h.Runtime)
-	srcDir := filepath.Join(e.Root.BotSource(c.Kit, c.Channel), SkillDirs[h.Runtime])
+	available := e.botSkillNames(c, h.SourceRuntime())
+	srcDir := filepath.Join(e.Root.BotSource(c.Kit, c.Channel), SkillDirs[h.SourceRuntime()])
 	wanted := map[string]bool{}
 	if len(available) > 0 {
 		have := setOf(available)
@@ -362,12 +421,12 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry bool) *BotHo
 			}
 		}
 	} else {
-		target, _ := TargetOf(h.Runtime)
+		target, _ := TargetOf(h.SourceRuntime())
 		log.Fact("bot_source_outdated", target)
 		if dry {
 			log.Change("~ %s: link the %s skills once the source install for %s exists", label, c.Kit, target)
 		} else {
-			log.Issue("%s: the %s source install has no skills for %s; nothing linked", label, c.Kit, target)
+			log.Issue("%s: the %s source install has no skills for %s; nothing linked, the home's skills are kept", label, c.Kit, target)
 		}
 	}
 	st.Wanted = len(wanted)
@@ -409,7 +468,18 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry bool) *BotHo
 	}
 	for _, name := range sortedNames(folder) {
 		p := filepath.Join(folder, name)
-		if wanted[name] || !isBotSkill(p, anchor) {
+		if wanted[name] {
+			continue
+		}
+		if !isBotSkill(p, anchor) {
+			if t, ok := LinkTarget(p); ok && strings.HasPrefix(name, "ak-") && Within(t, anchor) {
+				st.Kept = append(st.Kept, name)
+				log.Ok("%s is a link into the bot source that acp did not make; kept (rm it if unwanted)", p)
+			}
+			continue
+		}
+		if len(available) == 0 {
+			// No usable source: what the home has is all it gets, so nothing is stale.
 			continue
 		}
 		st.Stale = append(st.Stale, name)
@@ -422,18 +492,12 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry bool) *BotHo
 	return st
 }
 
-// linkPointsTo reports whether a symlink's target is the given path.
-func linkPointsTo(link, target string) bool {
-	t, ok := LinkTarget(link)
-	return ok && (t == filepath.Clean(target) || resolvePath(t) == resolvePath(target))
-}
-
-// UnlinkBotHome removes every skill acp made in a home's skills folder and the folder itself when
-// that leaves it empty. It returns the removed names; a skill that holds something acp did not make
-// stays and is an error.
-func UnlinkBotHome(root *Root, home string, dry bool) ([]string, error) {
-	folder := filepath.Join(home, "skills")
-	if lstatIsLink(folder) || !isRealDir(folder) {
+// UnlinkBotHome removes every skill folder acp made in a home's skills folder (see isBotSkill) and
+// the folder itself when that leaves it empty. It returns the removed names; a skill that holds
+// something acp did not make stays and is an error.
+func UnlinkBotHome(root *Root, h BotHome, dry bool) ([]string, error) {
+	folder := h.Folder()
+	if h.folderProblem() != "" || !isRealDir(folder) {
 		return nil, nil
 	}
 	var removed []string
@@ -516,8 +580,9 @@ func (e *Engine) SyncBots(ctx context.Context, c *BotConfig, o BotSyncOpts) *Bot
 	}
 	homes := c.BotHomes()
 	r.Targets = BotTargets(homes)
+	failed := map[string]bool{}
 	if o.Native {
-		e.SyncBotSource(ctx, c, r.Targets, r.Source, o.Dry)
+		failed = e.SyncBotSource(ctx, c, r.Targets, r.Source, o.Dry)
 	}
 	r.Sources = e.BotSourceStatus(c, r.Targets)
 	if !o.Native {
@@ -538,7 +603,8 @@ func (e *Engine) SyncBots(ctx context.Context, c *BotConfig, o BotSyncOpts) *Bot
 	}
 	for _, h := range homes {
 		log := NewLog("  bot " + h.Name + "  " + h.Path)
-		r.States = append(r.States, e.SyncBotHome(c, h, log, o.Dry))
+		target, _ := TargetOf(h.SourceRuntime())
+		r.States = append(r.States, e.SyncBotHome(c, h, log, o.Dry, failed[target]))
 		r.Logs = append(r.Logs, log)
 	}
 	return r
