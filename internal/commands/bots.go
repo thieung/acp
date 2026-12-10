@@ -109,7 +109,7 @@ func printBotTable(e *Env, root *core.Root, r *core.BotReport) [][2]string {
 			notes = append(notes, [2]string{label, "- remove acp's " + n})
 		}
 		for _, n := range s.Blocked {
-			notes = append(notes, [2]string{label, "! skills/" + n + " holds something acp did not make; left alone"})
+			notes = append(notes, [2]string{label, "! " + filepath.ToSlash(filepath.Join(s.Home.SkillsDir(), n)) + " holds something acp did not make; left alone"})
 		}
 	}
 	widths := make([]int, len(rows[0]))
@@ -356,11 +356,11 @@ func botsEditRun(e *Env, a *Args, root *core.Root, add bool, paths, discover []s
 	for _, h := range after.BotHomes() {
 		stay[h.Path] = true
 	}
-	var dropped []string
+	var dropped []core.BotHome
 	if before.Present {
 		for _, h := range before.BotHomes() {
 			if !stay[h.Path] {
-				dropped = append(dropped, h.Path)
+				dropped = append(dropped, h)
 			}
 		}
 	}
@@ -380,16 +380,16 @@ func botsEditRun(e *Env, a *Args, root *core.Root, add bool, paths, discover []s
 		e.Printf("  %s %s %s\n", e.Paint("2", "home"), core.TildePath(h.Path), e.Paint("2", h.Agent))
 	}
 	unlinked := []any{}
-	for _, home := range dropped {
-		names, err := core.UnlinkBotHome(root, home, !apply)
+	for _, h := range dropped {
+		names, err := core.UnlinkBotHome(root, h, !apply)
 		if err != nil {
 			return 0, err
 		}
 		for _, n := range names {
-			unlinked = append(unlinked, filepath.Join(home, "skills", n))
+			unlinked = append(unlinked, filepath.Join(h.Folder(), n))
 		}
 		if len(names) > 0 {
-			e.Printf("  %s %s: remove acp's links (%d)\n", e.Paint("33", "-"), core.TildePath(home), len(names))
+			e.Printf("  %s %s: remove acp's links (%d)\n", e.Paint("33", "-"), core.TildePath(h.Path), len(names))
 		}
 	}
 	e.Set("unlinked", unlinked)

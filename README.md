@@ -229,16 +229,20 @@ acp bots remove ~/.orca/bots/scout --apply    # leave one bot out and take acp's
 ```
 
 - A subfolder of a `discover` folder is a bot home when it has a `bot.json`; `homes` lists more,
-  `skip` leaves discovered ones out. `bot.json`'s `agent` (`claude` or `codex`) picks the skills of
-  that AgentKit target. `skills` takes `all`, presets or a list of skill names; `exclude` drops some.
+  `skip` leaves discovered ones out. `bot.json`'s `agent` (`claude`, `codex` or `antigravity`)
+  picks the skills of that AgentKit target; an `antigravity` bot gets the `codex` skills, since
+  AgentKit has no Antigravity target and both load the same `.agents/skills` layout. A home with
+  another agent is reported and left alone. `skills` takes `all`, presets or a list of skill names; `exclude` drops some.
 - acp runs `ak kit init` once per target into `runtime/bot-skills/<kit>-<channel>/` at the
   channel's pin. `acp sync --all` and `acp upgrade` refresh it like a project, and `acp upgrade`
   keeps the kit in the pin even when no project uses it.
-- Each selected skill becomes a real folder in `<home>/skills/`: a copy of `SKILL.md`, the skill's
-  other files linked into the source, and a `.acp-bot-skill.json` marker. Orca links only real
-  folders of a bot's skills into `.claude/skills` and `.agents/skills`, and Codex skips a skill
-  whose `SKILL.md` is a symlink. acp never writes `.claude`, `.agents`, `AGENTS.md`, `CLAUDE.md` or
-  `bot.json` in a home.
+- Each selected skill becomes a real folder in the home's skills folder: a copy of `SKILL.md`, the
+  skill's other files linked into the source, and a `.acp-bot-skill.json` marker. For `claude` and
+  `codex` bots that folder is `<home>/skills/`: Orca links only real folders of a bot's skills into
+  `.claude/skills` and `.agents/skills`, and Codex skips a skill whose `SKILL.md` is a symlink. For
+  `antigravity` bots it is `<home>/.agents/skills/`, the folder Antigravity loads itself; skills
+  Orca or you put there stay as they are. Other than that folder, acp never writes `.claude`,
+  `.agents`, `AGENTS.md`, `CLAUDE.md` or `bot.json` in a home.
 - A sync copies a `SKILL.md` the source changed and removes skills the selection dropped. A folder
   without acp's marker, a `SKILL.md` changed by hand or a file acp did not put in a skill folder is
   reported and left alone. `acp status`, `acp doctor` and `acp scan` report bot homes too.

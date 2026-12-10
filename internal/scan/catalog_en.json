@@ -421,7 +421,7 @@
     "bot_home_invalid": {
       "title": "A bot home in bot-homes.json cannot be used",
       "what": "{home}: {problem}.",
-      "why": "acp only puts skills into a folder with a bot.json whose agent is claude or codex, and never writes through a symbolic link.",
+      "why": "acp only puts skills into a folder with a bot.json whose agent is claude, codex or antigravity, and never writes through a symbolic link.",
       "ignore": "This bot gets no AgentKit skills from acp.",
       "todo": "Fix the folder or its bot.json, or unregister it with acp bots remove <folder> --apply.",
       "glossary": [

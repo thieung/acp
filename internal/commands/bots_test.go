@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -314,5 +315,195 @@ func TestUpgradePinsAndRefreshesTheBotSource(t *testing.T) {
 	}
 	if !f.IsDir(filepath.Join(scout, "skills/ak-cook")) {
 		t.Fatal("upgrade did not fill the bot home")
+	}
+}
+
+// antigravityHome makes an Orca bot home whose bot.json says antigravity, with a skill Orca linked
+// into its .agents/skills (Antigravity's own skills folder) that acp must leave alone.
+func antigravityHome(t *testing.T, f *testkit.Fixture) (home, orcaSkill string) {
+	t.Helper()
+	home = filepath.Join(f.Home, ".orca/bots/reviewer")
+	f.Write(filepath.Join(home, "bot.json"), `{"name": "reviewer", "agent": "antigravity"}`)
+	f.Write(filepath.Join(home, "AGENTS.md"), "# bot\n")
+	lib := filepath.Join(f.Base, "library/autoreview")
+	f.Write(filepath.Join(lib, "SKILL.md"), "---\nname: autoreview\n---\n")
+	orcaSkill = filepath.Join(home, ".agents/skills/autoreview")
+	f.Symlink(lib, orcaSkill)
+	return home, orcaSkill
+}
+
+// botHomeJSON is one home of `acp bots --json`.
+func botHomeJSON(t *testing.T, data map[string]any, name string) map[string]any {
+	t.Helper()
+	for _, it := range data["bot_homes"].(map[string]any)["homes"].([]any) {
+		if h := it.(map[string]any); h["name"] == name {
+			return h
+		}
+	}
+	t.Fatalf("no home %s in %v", name, data["bot_homes"])
+	return nil
+}
+
+func TestBotsAntigravityHomeGetsCodexSkillsInItsAgentsFolder(t *testing.T) {
+	f := testkit.New(t)
+	botHomes(t, f)
+	home, orcaSkill := antigravityHome(t, f)
+	folder := filepath.Join(home, ".agents/skills")
+	src := filepath.Join(botSource(f), ".agents/skills")
+
+	// The preview names the home and its agent and writes nothing.
+	r := mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots"))
+	if !strings.Contains(r.stdout, "home ~/.orca/bots/reviewer antigravity") {
+		t.Fatalf("preview:\n%s", r.stdout)
+	}
+	if f.Exists(filepath.Join(folder, "ak-cook")) || f.Exists(botSource(f)) {
+		t.Fatal("the preview wrote something")
+	}
+
+	r = mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	if strings.Contains(r.stdout, "is not claude") {
+		t.Fatalf("antigravity reported as unsupported:\n%s", r.stdout)
+	}
+	botSkill(t, f, filepath.Join(folder, "ak-cook"), filepath.Join(src, "ak-cook"))
+	for _, p := range []string{"skills", ".claude", ".codex", ".agentkit"} {
+		if f.Exists(filepath.Join(home, p)) {
+			t.Fatalf("%s has %s; an antigravity home gets .agents/skills only", home, p)
+		}
+	}
+	if got, _ := os.Readlink(orcaSkill); got != filepath.Join(f.Base, "library/autoreview") {
+		t.Fatalf("Orca's skill link changed: %q", got)
+	}
+
+	code, data := acpJSON(t, f, "bots")
+	h := botHomeJSON(t, data, "reviewer")
+	if code != 0 || h["runtime"] != "antigravity" || h["skills_folder"] != folder || h["problem"] != nil ||
+		h["ok"] != true || h["wanted"].(float64) == 0 || h["linked"] != h["wanted"] || data["bot_homes"].(map[string]any)["healthy"] != true {
+		t.Fatalf("bots --json after sync: %v", h)
+	}
+	r = mustOK(t, acp(t, f, "", "bots"))
+	if !strings.Contains(r.stdout, "reviewer  antigravity  1/1") || strings.Contains(r.stdout, "! ") {
+		t.Fatalf("bots status:\n%s", r.stdout)
+	}
+	if r := mustOK(t, acp(t, f, "", "bots", "sync")); strings.Contains(r.stdout, "change(s)") {
+		t.Fatalf("second sync changed something:\n%s", r.stdout)
+	}
+}
+
+func TestBotsAntigravityDriftIsReportedAndSynced(t *testing.T) {
+	f := testkit.New(t)
+	home, orcaSkill := antigravityHome(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	folder := filepath.Join(home, ".agents/skills")
+	src := filepath.Join(botSource(f), ".agents/skills")
+
+	// Missing: a skill the kit has that the home lacks.
+	f.Write(filepath.Join(src, "ak-plan/SKILL.md"), "---\nname: ak-plan\n---\n")
+	f.Write(filepath.Join(src, "ak-plan/references/flow.md"), "flow")
+	// Extra: a skill acp made that the kit dropped, and a wanted name held by a link acp did not make.
+	f.Write(filepath.Join(src, "ak-old/SKILL.md"), "---\nname: ak-old\n---\n")
+	mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	os.RemoveAll(filepath.Join(src, "ak-old"))
+	// Wrong target: the manual workaround, a link to the Claude Code copy of the skill.
+	claudeCopy := filepath.Join(botSource(f), ".claude/skills/ak-cook")
+	f.Write(filepath.Join(claudeCopy, "SKILL.md"), "---\nname: ak-cook\n---\n")
+	os.RemoveAll(filepath.Join(folder, "ak-cook"))
+	f.Symlink(claudeCopy, filepath.Join(folder, "ak-cook"))
+	f.Write(filepath.Join(src, "ak-ship/SKILL.md"), "---\nname: ak-ship\n---\n")
+	elsewhere := filepath.Join(f.Base, "elsewhere/ak-ship")
+	f.Write(filepath.Join(elsewhere, "SKILL.md"), "x")
+	f.Symlink(elsewhere, filepath.Join(folder, "ak-ship"))
+	os.RemoveAll(filepath.Join(folder, "ak-plan"))
+
+	before := testkit.Fingerprint(home)
+	code, data := acpJSON(t, f, "bots")
+	h := botHomeJSON(t, data, "reviewer")
+	list := func(k string) string { return fmt.Sprint(h[k]) }
+	if code != 0 || h["ok"] != false || list("missing") != "[ak-plan]" || list("outdated") != "[ak-cook]" ||
+		list("stale") != "[ak-old]" || list("blocked") != "[ak-ship]" || h["linked"].(float64) != 0 || h["wanted"].(float64) != 3 {
+		t.Fatalf("drift: %v", h)
+	}
+	r := mustOK(t, acp(t, f, "", "bots"))
+	for _, want := range []string{"reviewer  antigravity  0/3", "+ add ak-plan", "~ refresh ak-cook", "- remove acp's ak-old",
+		"! .agents/skills/ak-ship holds something acp did not make"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Fatalf("bots status lacks %q:\n%s", want, r.stdout)
+		}
+	}
+	code, data = acpJSON(t, f, "bots", "sync", "--dry-run", "--offline")
+	if code != 1 || botHomeJSON(t, data, "reviewer")["ok"] != false {
+		t.Fatalf("dry run: %d %v", code, data)
+	}
+	after := testkit.Fingerprint(home)
+	for p, sum := range before {
+		if after[p] != sum {
+			t.Fatalf("status or the dry run changed %s", p)
+		}
+	}
+	if len(after) != len(before) {
+		t.Fatal("status or the dry run added a file")
+	}
+
+	r = acp(t, f, "", "bots", "sync", "--offline")
+	if r.code != 1 || !strings.Contains(r.stdout, "ak-ship is a link acp did not make; left alone") {
+		t.Fatalf("sync with a foreign link:\n%s", r.stdout)
+	}
+	botSkill(t, f, filepath.Join(folder, "ak-plan"), filepath.Join(src, "ak-plan"))
+	botSkill(t, f, filepath.Join(folder, "ak-cook"), filepath.Join(src, "ak-cook"))
+	if f.Exists(filepath.Join(folder, "ak-old")) || !f.IsLink(filepath.Join(folder, "ak-ship")) || !f.IsLink(orcaSkill) {
+		t.Fatalf("after sync:\n%s", r.stdout)
+	}
+}
+
+func TestBotsRemoveTakesAcpSkillsOutOfAnAntigravityHome(t *testing.T) {
+	f := testkit.New(t)
+	home, orcaSkill := antigravityHome(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	acpSkill := filepath.Join(home, ".agents/skills/ak-cook")
+
+	code, data := acpJSON(t, f, "bots", "remove", home)
+	if code != 0 || fmt.Sprint(data["unlinked"]) != "["+acpSkill+"]" || data["applied"] != false || !f.IsDir(acpSkill) {
+		t.Fatalf("preview: %d %v", code, data)
+	}
+	mustOK(t, acp(t, f, "", "bots", "remove", home, "--apply"))
+	if f.Exists(acpSkill) || !f.IsLink(orcaSkill) {
+		t.Fatal("remove must take out acp's skills and only those")
+	}
+	mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	if f.Exists(acpSkill) {
+		t.Fatal("a skipped home got skills again")
+	}
+}
+
+func TestBotsLeaveUnknownAgentsAndSymlinkedAgentsFoldersAlone(t *testing.T) {
+	f := testkit.New(t)
+	home, _ := antigravityHome(t, f)
+	other := filepath.Join(f.Home, ".orca/bots/oddbot")
+	f.Write(filepath.Join(other, "bot.json"), `{"name": "oddbot", "agent": "gemini"}`)
+	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"]}`)
+	// An .agents folder that is a link elsewhere: acp must not write through it.
+	shared := filepath.Join(f.Base, "shared-agents")
+	os.MkdirAll(shared, 0o755)
+	os.RemoveAll(filepath.Join(home, ".agents"))
+	f.Symlink(shared, filepath.Join(home, ".agents"))
+
+	code, data := acpJSON(t, f, "bots")
+	odd, rev := botHomeJSON(t, data, "oddbot"), botHomeJSON(t, data, "reviewer")
+	if code != 0 || odd["runtime"] != "" || odd["problem"] != `bot.json agent "gemini" is not claude, codex or antigravity` ||
+		rev["problem"] != ".agents is a symlink; acp does not write through it" {
+		t.Fatalf("bots --json: %v\n%v", odd, rev)
+	}
+	r := mustOK(t, acp(t, f, "", "bots"))
+	if !strings.Contains(r.stdout, "oddbot    gemini       -") || !strings.Contains(r.stdout, `! bot.json agent "gemini" is not claude, codex or antigravity`) {
+		t.Fatalf("bots status:\n%s", r.stdout)
+	}
+	r = acp(t, f, "", "bots", "sync", "--offline")
+	if r.code != 1 || !strings.Contains(r.stdout, "left alone") {
+		t.Fatalf("sync:\n%s", r.stdout)
+	}
+	if f.Exists(filepath.Join(other, "skills")) || f.Exists(filepath.Join(other, ".agents")) {
+		t.Fatal("acp wrote into a home whose agent it does not know")
+	}
+	if entries, _ := os.ReadDir(shared); len(entries) != 0 {
+		t.Fatal("acp wrote through the symlinked .agents folder")
 	}
 }

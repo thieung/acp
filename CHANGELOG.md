@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `acp bots` supports Orca bots whose `bot.json` says `"agent": "antigravity"`. They no longer
+  need a `skip` entry and hand-made links: `acp bots sync` puts the selected `ak-*` skills, from the
+  AgentKit `codex` install (AgentKit has no Antigravity target), straight into the home's
+  `.agents/skills/`, the folder Antigravity loads, with the same real folders and
+  `.acp-bot-skill.json` markers as `<home>/skills/` for Claude Code and Codex bots. `acp bots`,
+  `acp bots add`, `acp bots remove`, `--dry-run`, `--json`, `acp doctor` and `acp scan` treat them
+  like the others; a link into the bot source left by the manual workaround becomes acp's folder,
+  and Orca's own entries in `.agents/skills` stay. `acp bots --json` gives each home's
+  `skills_folder`. A home with another agent is still reported and left alone.
 - `acp link` and `acp sync` link a worktree's runtime entry points (`.claude/settings.json`,
   `.claude/settings.local.json`, `.codex/config.toml`, `.codex/hooks.json`) last, after every
   hook, script, agent, skill and `.agentkit` file. A Claude Code or Codex session already starting

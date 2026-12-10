@@ -421,7 +421,7 @@
     "bot_home_invalid": {
       "title": "Một bot home trong bot-homes.json không dùng được",
       "what": "{home}: {problem}.",
-      "why": "acp chỉ đặt skill vào thư mục có bot.json với agent claude hoặc codex, và không ghi qua liên kết tượng trưng.",
+      "why": "acp chỉ đặt skill vào thư mục có bot.json với agent claude, codex hoặc antigravity, và không ghi qua liên kết tượng trưng.",
       "ignore": "Bot này không nhận skill AgentKit nào từ acp.",
       "todo": "Sửa thư mục hoặc bot.json, hoặc bỏ đăng ký bằng acp bots remove <thư mục> --apply.",
       "glossary": [
