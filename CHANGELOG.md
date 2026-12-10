@@ -29,6 +29,25 @@
   exists.
 - `acp bots add` and `acp bots remove` refuse `--apply` together with `--dry-run` (exit 2) before
   writing anything; `--dry-run` belongs to `acp bots sync`.
+- `acp bots` follow-ups ([#26](https://github.com/thieung/acp/issues/26)):
+  - A marker's `SKILL.md` digest must be 64 lower-case hex digits, as acp writes it; a folder
+    whose marker has any other spelling (upper case included) is not acp's.
+  - The kept note compares a link's target with the bot source after resolving both, so a link
+    written through an alias of the control plane (`/tmp` for `/private/tmp`, a linked
+    `ACP_ROOT`), even a dangling one, is listed. `acp bots sync` now prints one `i` line per kept
+    link; the exit code and health do not change.
+  - `acp bots sync --offline` (and `acp sync --all --offline`) removes no skill while the source is
+    not complete at the pin (another version, not installed, or files its install records are
+    missing, as a refresh that failed part way leaves it). It still adds and refreshes, and each
+    home that gets skills from that source has a problem (exit 1) until `acp bots sync` refreshes
+    the source.
+  - `acp bots remove --apply` writes `bot-homes.json` first, then cleans each home that left it. A
+    home it cannot clean is reported, the other homes are still cleaned and the exit code is 1;
+    `acp bots remove <home> --apply` (or `--discover <dir> --apply`) finishes a home that is
+    already out of the registration. It also takes an emptied `.agents` out of an antigravity home.
+  - A sync removes acp's marker folders from the other runtime's skills folder of a home whose
+    agent changed (`skills/` or `.agents/skills/`), listed as stale (`.agents/skills/ak-cook`).
+    Orca's links, other folders and symlinks there stay, and so do the folders.
 - `acp link` and `acp sync` link a worktree's runtime entry points (`.claude/settings.json`,
   `.claude/settings.local.json`, `.codex/config.toml`, `.codex/hooks.json`) last, after every
   hook, script, agent, skill and `.agentkit` file. A Claude Code or Codex session already starting
