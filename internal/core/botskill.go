@@ -8,10 +8,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
-// A bot skill is a real folder in <home>/skills, not a link: Orca links only real folders of a
-// bot's skills into the agents' skill folders, and Codex skips a skill whose SKILL.md is a symlink.
+// A bot skill is a real folder in the home's skills folder (BotHome.Folder: <home>/skills, or
+// <home>/.agents/skills for antigravity), not a link: Orca links only real folders of a bot's skills
+// into the agents' skill folders, and Codex skips a skill whose SKILL.md is a symlink.
 // So acp copies SKILL.md, links every other entry of the skill (scripts/, references/, ...) into
 // the source install, and leaves a marker naming the source and the SKILL.md it wrote. A folder
 // without that marker is never acp's.
@@ -46,14 +48,47 @@ func readBotMarker(dir, anchor string) (botMarker, bool) {
 	return m, true
 }
 
-// isBotSkill reports whether a home skill entry is acp's: a folder with acp's marker, or a link into
-// the bot source folder (as an older acp made them).
-func isBotSkill(p, anchor string) bool {
+// isBotSkill reports whether a home skill entry is acp's: a folder with acp's marker, or a link an
+// older acp made (see isOldBotLink) whose name is in the configured skill set.
+func isBotSkill(p, anchor string, configured func(string) bool) bool {
 	if lstatIsLink(p) {
-		return IsManaged(p, []string{anchor}, "")
+		return configured(filepath.Base(p)) && isOldBotLink(p, anchor)
 	}
 	_, ok := readBotMarker(p, anchor)
 	return ok && isRealDir(p)
+}
+
+// isOldBotLink reports whether a link in a home's skills folder is one an older acp made (or the
+// hand-made workaround acp adopts): after following every link it is the skill folder of the same
+// name in a bot source install, <anchor>/<kit>-<channel>/<runtime skills folder>/<name>. Where the
+// target path points is not enough: an alias (my-shortcut -> .../ak-code-review) or a link that
+// leaves the bot source through a linked folder inside it is someone else's, and acp keeps it.
+func isOldBotLink(p, anchor string) bool {
+	if !lstatIsLink(p) {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil || !isRealDir(real) || !isFile(filepath.Join(real, "SKILL.md")) {
+		return false
+	}
+	base, err := filepath.EvalSymlinks(anchor)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(base, real)
+	if err != nil {
+		return false
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if len(parts) < 2 || parts[0] == ".." || parts[len(parts)-1] != filepath.Base(p) {
+		return false
+	}
+	for _, rt := range Runtimes {
+		if strings.Join(parts[1:len(parts)-1], "/") == SkillDirs[rt] {
+			return true
+		}
+	}
+	return false
 }
 
 // botSkillPlan is what one skill folder needs.
@@ -93,7 +128,8 @@ func planBotSkill(dest, source, anchor string) botSkillPlan {
 	case err != nil:
 		return p.block("%v", err)
 	case fi.Mode()&os.ModeSymlink != 0:
-		if IsManaged(dest, []string{anchor}, "") {
+		// dest's name is one the home wants, so it is in the configured set.
+		if isOldBotLink(dest, anchor) {
 			p.relink = true
 			return full("refresh")
 		}

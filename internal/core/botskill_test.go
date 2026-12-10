@@ -26,7 +26,7 @@ func TestBotSkillMarkerMustPointIntoTheBotSource(t *testing.T) {
 	if p := planBotSkill(dest, src, anchor); p.state != "ok" {
 		t.Fatalf("after apply: %+v", p)
 	}
-	if !isBotSkill(dest, anchor) {
+	if !isBotSkill(dest, anchor, func(string) bool { return true }) {
 		t.Fatal("acp's own folder is not recognized")
 	}
 
@@ -34,7 +34,7 @@ func TestBotSkillMarkerMustPointIntoTheBotSource(t *testing.T) {
 	os.MkdirAll(foreign, 0o755)
 	os.WriteFile(filepath.Join(foreign, "SKILL.md"), []byte("mine"), 0o644)
 	os.WriteFile(filepath.Join(foreign, BotSkillMarker), []byte(`{"source": "`+filepath.Join(base, "elsewhere")+`", "skill_md_sha256": ""}`), 0o644)
-	if isBotSkill(foreign, anchor) {
+	if isBotSkill(foreign, anchor, func(string) bool { return true }) {
 		t.Fatal("a marker pointing outside the bot source made the folder acp's")
 	}
 	if p := planBotSkill(foreign, src, anchor); p.state != "blocked" {
@@ -77,5 +77,59 @@ func TestBotHomesDiscoverAntigravityAndLeaveUnknownAgentsAlone(t *testing.T) {
 	}
 	if got := BotTargets([]BotHome{rev, odd}); len(got) != 1 || got[0] != "codex" {
 		t.Fatalf("an antigravity home needs the codex target, got %v", got)
+	}
+}
+
+// A link is acp's only when, after following every link, it is the skill folder of its own name in
+// a bot source install and that name is configured. Where its target path points is not enough.
+func TestOldBotLinkMustResolveToTheSameNamedSkillInTheBotSource(t *testing.T) {
+	base := t.TempDir()
+	anchor := filepath.Join(base, "cp/runtime/bot-skills")
+	skills := filepath.Join(anchor, "engineer-beta/.agents/skills")
+	for _, n := range []string{"ak-cook", "ak-code-review"} {
+		os.MkdirAll(filepath.Join(skills, n), 0o755)
+		os.WriteFile(filepath.Join(skills, n, "SKILL.md"), []byte("---\nname: "+n+"\n---\n"), 0o644)
+	}
+	outside := filepath.Join(base, "outside")
+	os.MkdirAll(filepath.Join(outside, "ak-cook"), 0o755)
+	os.WriteFile(filepath.Join(outside, "ak-cook/SKILL.md"), []byte("mine"), 0o644)
+	os.Symlink(outside, filepath.Join(skills, "vendor"))
+	home := filepath.Join(base, "home/.agents/skills")
+	os.MkdirAll(home, 0o755)
+	link := func(name, target string) string {
+		p := filepath.Join(home, name)
+		os.Remove(p)
+		if err := os.Symlink(target, p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	all := func(n string) bool { return n == "ak-cook" || n == "ak-code-review" }
+	none := func(string) bool { return false }
+
+	if p := link("ak-cook", filepath.Join(skills, "ak-cook")); !isOldBotLink(p, anchor) || !isBotSkill(p, anchor, all) {
+		t.Fatal("a link to the same-named skill in the bot source is acp's")
+	}
+	if p := link("ak-cook", filepath.Join(skills, "ak-cook")); isBotSkill(p, anchor, none) {
+		t.Fatal("a link whose name is not configured is not acp's")
+	}
+	if p := link("my-review-shortcut", filepath.Join(skills, "ak-code-review")); isOldBotLink(p, anchor) || isBotSkill(p, anchor, all) {
+		t.Fatal("an alias to a skill in the bot source is the user's")
+	}
+	if p := link("ak-cook", filepath.Join(skills, "ak-code-review")); isOldBotLink(p, anchor) {
+		t.Fatal("a link to another skill is not acp's")
+	}
+	if p := link("ak-cook", filepath.Join(skills, "vendor/ak-cook")); isOldBotLink(p, anchor) || isBotSkill(p, anchor, all) {
+		t.Fatal("a link that leaves the bot source through a linked folder is not acp's")
+	}
+	if p := link("ak-cook", filepath.Join(skills, "vendor/ak-cook")); planBotSkill(p, filepath.Join(skills, "ak-cook"), anchor).state != "blocked" {
+		t.Fatal("a wanted name held by a link that leaves the bot source must be blocked")
+	}
+	// The manual workaround, a link to another runtime's copy in the bot source, is still adopted.
+	claude := filepath.Join(anchor, "engineer-beta/.claude/skills/ak-cook")
+	os.MkdirAll(claude, 0o755)
+	os.WriteFile(filepath.Join(claude, "SKILL.md"), []byte("x"), 0o644)
+	if p := link("ak-cook", claude); !isOldBotLink(p, anchor) {
+		t.Fatal("a link to the Claude Code copy of the same skill is acp's to replace")
 	}
 }

@@ -11,6 +11,16 @@
   like the others; a link into the bot source left by the manual workaround becomes acp's folder,
   and Orca's own entries in `.agents/skills` stay. `acp bots --json` gives each home's
   `skills_folder`. A home with another agent is still reported and left alone.
+- `acp bots` treats a link in a bot home as its own only when the link's name is a configured
+  `ak-*` skill and, after following every link, it is that same skill's folder in a bot source
+  install. An alias such as `my-review-shortcut` pointing at a skill in the bot source, or a link
+  that leaves the source through a linked folder inside it, now stays through `bots sync` and
+  `bots remove`.
+- `acp bots sync` keeps a home's skills when the source has no skills for the home's runtime or
+  when refreshing the source failed in that run; it reports the source and removes nothing until a
+  usable source exists.
+- `acp bots add` and `acp bots remove` refuse `--apply` together with `--dry-run` (exit 2) before
+  writing anything; `--dry-run` belongs to `acp bots sync`.
 - `acp link` and `acp sync` link a worktree's runtime entry points (`.claude/settings.json`,
   `.claude/settings.local.json`, `.codex/config.toml`, `.codex/hooks.json`) last, after every
   hook, script, agent, skill and `.agentkit` file. A Claude Code or Codex session already starting

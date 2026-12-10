@@ -507,3 +507,157 @@ func TestBotsLeaveUnknownAgentsAndSymlinkedAgentsFoldersAlone(t *testing.T) {
 		t.Fatal("acp wrote through the symlinked .agents folder")
 	}
 }
+
+// sameTree fails when a fingerprint taken before differs from now: a file changed, went or came.
+func sameTree(t *testing.T, before map[string]string, dirs ...string) {
+	t.Helper()
+	after := testkit.Fingerprint(dirs...)
+	for p, sum := range before {
+		if after[p] != sum {
+			t.Fatalf("%s changed: %q -> %q", p, sum, after[p])
+		}
+	}
+	for p := range after {
+		if _, ok := before[p]; !ok {
+			t.Fatalf("%s appeared", p)
+		}
+	}
+}
+
+// A link into the bot source is acp's only when it is the same-named skill there after following
+// every link: an alias to a cached skill, or a wanted name whose link leaves the source through a
+// linked folder inside it, is the user's. Neither sync nor remove touches them.
+func TestBotsKeepLinksIntoTheBotSourceThatAcpDidNotMake(t *testing.T) {
+	f := testkit.New(t)
+	home, orcaSkill := antigravityHome(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	folder := filepath.Join(home, ".agents/skills")
+	src := filepath.Join(botSource(f), ".agents/skills")
+
+	alias := filepath.Join(folder, "my-review-shortcut")
+	f.Symlink(filepath.Join(src, "ak-cook"), alias)
+	outside := filepath.Join(f.Base, "outside")
+	f.Write(filepath.Join(outside, "ak-cook/SKILL.md"), "my own ak-cook")
+	f.Symlink(outside, filepath.Join(src, "vendor"))
+	cook := filepath.Join(folder, "ak-cook")
+	os.RemoveAll(cook)
+	f.Symlink(filepath.Join(src, "vendor/ak-cook"), cook)
+	before := testkit.Fingerprint(alias, cook, orcaSkill)
+
+	r := acp(t, f, "", "bots", "sync", "--offline")
+	if r.code != 1 || !strings.Contains(r.stdout, "ak-cook is a link acp did not make; left alone") {
+		t.Fatalf("sync:\n%s", r.stdout)
+	}
+	sameTree(t, before, alias, cook, orcaSkill)
+	if f.Read(filepath.Join(cook, "SKILL.md")) != "my own ak-cook" {
+		t.Fatal("the user's ak-cook was replaced")
+	}
+
+	code, data := acpJSON(t, f, "bots", "remove", home, "--apply")
+	if code != 0 || fmt.Sprint(data["unlinked"]) != "[]" {
+		t.Fatalf("remove: %d %v", code, data)
+	}
+	sameTree(t, before, alias, cook, orcaSkill)
+}
+
+// --dry-run belongs to bots sync; with --apply on add or remove it is a contradiction, refused
+// before anything is written.
+func TestBotsAddAndRemoveRefuseApplyWithDryRun(t *testing.T) {
+	f := testkit.New(t)
+	scout, verifier, _ := botHomes(t, f)
+	home, _ := antigravityHome(t, f)
+	bots := filepath.Join(f.Home, ".orca/bots")
+	before := testkit.Fingerprint(bots, f.CP)
+
+	r := acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply", "--dry-run")
+	if r.code != 2 || !strings.Contains(r.stderr, "--apply and --dry-run contradict each other") {
+		t.Fatalf("add --apply --dry-run: %d\n%s\n%s", r.code, r.stdout, r.stderr)
+	}
+	sameTree(t, before, bots, f.CP)
+
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	if !f.IsDir(filepath.Join(home, ".agents/skills/ak-cook")) {
+		t.Fatal("add --apply did not sync")
+	}
+	before = testkit.Fingerprint(bots, f.CP)
+	for _, target := range []string{home, scout, verifier} {
+		r = acp(t, f, "", "bots", "remove", target, "--apply", "--dry-run")
+		if r.code != 2 || !strings.Contains(r.stderr, "--apply and --dry-run contradict each other") {
+			t.Fatalf("remove --apply --dry-run: %d\n%s\n%s", r.code, r.stdout, r.stderr)
+		}
+	}
+	sameTree(t, before, bots, f.CP)
+}
+
+// A home whose source has no skills for it (only the Claude Code copy exists for an antigravity
+// home), or whose source refresh failed in this run, keeps the skills it has: acp reports the
+// source and removes nothing until a usable source exists.
+func TestBotsKeepHomeSkillsWhileTheirSourceIsUnusable(t *testing.T) {
+	f := testkit.New(t)
+	home, _ := antigravityHome(t, f)
+	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"]}`)
+	claudeCopy := filepath.Join(botSource(f), ".claude/skills/ak-cook")
+	f.Write(filepath.Join(claudeCopy, "SKILL.md"), "---\nname: ak-cook\n---\n")
+	old := filepath.Join(home, ".agents/skills/ak-cook")
+	f.Symlink(claudeCopy, old)
+	before := testkit.Fingerprint(home)
+
+	code, data := acpJSON(t, f, "bots")
+	if h := botHomeJSON(t, data, "reviewer"); code != 0 || fmt.Sprint(h["stale"]) != "[]" {
+		t.Fatalf("status plans to remove a skill with no replacement: %v", h)
+	}
+	r := acp(t, f, "", "bots", "sync", "--offline")
+	if r.code != 1 || !strings.Contains(r.stdout, "has no skills for codex") || strings.Contains(r.stdout, "- reviewer: ak-cook") {
+		t.Fatalf("sync without a codex source:\n%s", r.stdout)
+	}
+	sameTree(t, before, home)
+
+	// The refresh fails before the homes are reconciled: claude, codex and antigravity homes alike
+	// keep the skills acp made.
+	g := testkit.New(t)
+	scout, verifier, _ := botHomes(t, g)
+	home, _ = antigravityHome(t, g)
+	mustOK(t, acp(t, g, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	homes := []string{scout, verifier, home}
+	for _, p := range []string{".claude/skills", ".agents/skills", ".agentkit/adapters"} {
+		os.RemoveAll(filepath.Join(botSource(g), p))
+	}
+	g.Write(filepath.Join(botSource(g), ".agentkit/BROKEN"), "")
+	before = testkit.Fingerprint(homes...)
+	r = acp(t, g, "", "bots", "sync")
+	if r.code != 1 || !strings.Contains(r.stdout, "install blocked by .agentkit/BROKEN") ||
+		strings.Count(r.stdout, "did not refresh; the home's skills are left as they are") != 3 {
+		t.Fatalf("sync with a failing refresh:\n%s", r.stdout)
+	}
+	sameTree(t, before, homes...)
+	for _, p := range []string{filepath.Join(scout, "skills/ak-cook"), filepath.Join(verifier, "skills/ak-cook"), filepath.Join(home, ".agents/skills/ak-cook")} {
+		if !g.IsDir(p) {
+			t.Fatalf("%s is gone", p)
+		}
+	}
+}
+
+// acp never writes through a symlinked .agents/skills, even inside a real .agents folder.
+func TestBotsRefuseASymlinkedAgentsSkillsFolderInARealAgentsFolder(t *testing.T) {
+	f := testkit.New(t)
+	home, _ := antigravityHome(t, f)
+	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"]}`)
+	shared := filepath.Join(f.Base, "shared-skills")
+	os.MkdirAll(shared, 0o755)
+	os.RemoveAll(filepath.Join(home, ".agents/skills"))
+	f.Symlink(shared, filepath.Join(home, ".agents/skills"))
+	before := testkit.Fingerprint(home)
+
+	code, data := acpJSON(t, f, "bots")
+	if h := botHomeJSON(t, data, "reviewer"); code != 0 || h["problem"] != ".agents/skills is a symlink; acp does not write through it" {
+		t.Fatalf("bots --json: %v", h)
+	}
+	r := acp(t, f, "", "bots", "sync")
+	if r.code != 1 || !strings.Contains(r.stdout, ".agents/skills is a symlink; acp does not write through it; left alone") {
+		t.Fatalf("sync:\n%s", r.stdout)
+	}
+	sameTree(t, before, home)
+	if entries, _ := os.ReadDir(shared); len(entries) != 0 {
+		t.Fatal("acp wrote through the symlinked .agents/skills")
+	}
+}

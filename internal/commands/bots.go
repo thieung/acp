@@ -235,6 +235,10 @@ func botsEdit(e *Env, a *Args, root *core.Root) (int, error) {
 	if a.Given("preset") && !add {
 		return 0, usageErr("--preset goes with bots add")
 	}
+	if a.Bool("apply") && a.Bool("dry-run") {
+		// --dry-run belongs to bots sync; here it would be ignored and --apply would write.
+		return 0, usageErr("bots %s: --apply and --dry-run contradict each other; leave out --apply to preview", a.Str("action"))
+	}
 	if !a.Bool("apply") {
 		// A preview reads the file without the lock; --apply re-reads it under the lock.
 		return botsEditRun(e, a, root, add, paths, discover)
@@ -381,7 +385,7 @@ func botsEditRun(e *Env, a *Args, root *core.Root, add bool, paths, discover []s
 	}
 	unlinked := []any{}
 	for _, h := range dropped {
-		names, err := core.UnlinkBotHome(root, h, !apply)
+		names, err := core.UnlinkBotHome(root, before, h, !apply)
 		if err != nil {
 			return 0, err
 		}
