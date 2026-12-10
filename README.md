@@ -245,8 +245,9 @@ acp bots remove ~/.orca/bots/scout --apply    # leave one bot out and take acp's
   `.agents`, `AGENTS.md`, `CLAUDE.md` or `bot.json` in a home.
 - A sync copies a `SKILL.md` the source changed and removes skills the selection dropped. acp owns
   only what the marker records: at the top of the home's skills folder, the real folders with a
-  valid `.acp-bot-skill.json`; inside one, `SKILL.md` while its hash matches the marker and a link
-  only when its target is exactly `<marker source>/<entry name>`. A symlink in the skills folder is
+  valid `.acp-bot-skill.json` (with a SHA-256 of `SKILL.md`); inside one, `SKILL.md` while it is a
+  regular file whose hash matches the marker, and a link only when its raw target string is exactly
+  `<marker source>/<entry name>` (a path that reaches the same place another way is not). A symlink in the skills folder is
   never acp's, wherever it points: a wanted skill held by one is reported as blocked (`rm` the link,
   then `acp bots sync`), and an unwanted `ak-*` link into the bot source is kept and noted (`i` in
   the `acp bots` table, `kept` in `--json`) without making the home unhealthy. A

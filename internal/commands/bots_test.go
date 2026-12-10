@@ -824,3 +824,119 @@ func TestBotsHomeRowIsNotOkWhenItsSourceDidNotRefresh(t *testing.T) {
 		}
 	}
 }
+
+// SKILL.md is acp's only while it is a regular file whose hash is the marker's. A SKILL.md replaced
+// by a link to <marker source>/SKILL.md, once the source changed, is kept by sync and remove.
+func TestBotsKeepASkillMDLinkedIntoTheSource(t *testing.T) {
+	f := testkit.New(t)
+	scout, _, _ := botHomes(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	src := filepath.Join(botSource(f), ".claude/skills/ak-cook")
+	f.Write(filepath.Join(src, "SKILL.md"), "---\nname: ak-cook\n---\nnew\n")
+	cook := filepath.Join(scout, "skills/ak-cook")
+	os.Remove(filepath.Join(cook, "SKILL.md"))
+	f.Symlink(filepath.Join(src, "SKILL.md"), filepath.Join(cook, "SKILL.md"))
+	before := testkit.Fingerprint(cook, src)
+
+	r := acp(t, f, "", "bots", "sync", "--offline")
+	if r.code != 1 || !strings.Contains(r.stdout, cook+" has a SKILL.md changed by hand; left alone") {
+		t.Fatalf("sync:\n%s", r.stdout)
+	}
+	sameTree(t, before, cook, src)
+	r = acp(t, f, "", "bots", "remove", scout, "--apply")
+	if r.code == 0 || !strings.Contains(r.stderr, "has SKILL.md, which acp did not make; left alone") {
+		t.Fatalf("remove: %d\n%s\n%s", r.code, r.stdout, r.stderr)
+	}
+	sameTree(t, before, cook, src)
+}
+
+// A marker without a SKILL.md digest is not acp's, so a folder with it (here with a SKILL.md that is
+// a folder) is kept by sync and remove.
+func TestBotsKeepAFolderWhoseMarkerHasNoDigest(t *testing.T) {
+	f := testkit.New(t)
+	_, verifier, _ := botHomes(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	vcook := filepath.Join(verifier, "skills/ak-cook")
+	vsrc := filepath.Join(botSource(f), ".agents/skills/ak-cook")
+	f.Write(filepath.Join(vcook, ".acp-bot-skill.json"), `{"schemaVersion": 1, "source": "`+vsrc+`"}`)
+	os.Remove(filepath.Join(vcook, "SKILL.md"))
+	os.MkdirAll(filepath.Join(vcook, "SKILL.md"), 0o755)
+	before := testkit.Fingerprint(vcook, vsrc)
+
+	r := acp(t, f, "", "bots", "sync", "--offline")
+	if r.code != 1 || !strings.Contains(r.stdout, vcook+" is a folder acp did not make; left alone") {
+		t.Fatalf("sync:\n%s", r.stdout)
+	}
+	sameTree(t, before, vcook, vsrc)
+	code, data := acpJSON(t, f, "bots", "remove", verifier, "--apply")
+	if code != 0 || fmt.Sprint(data["unlinked"]) != "[]" {
+		t.Fatalf("remove: %d %v", code, data)
+	}
+	sameTree(t, before, vcook, vsrc)
+}
+
+// A nested link is acp's only when its raw target is exactly <marker source>/<name>: a link that
+// reaches the same path through a linked folder and .. is the user's and stays, while a dangling
+// link with acp's exact target is still acp's and is cleaned up.
+func TestBotsOwnANestedLinkByItsExactTarget(t *testing.T) {
+	f := testkit.New(t)
+	_, verifier, _ := botHomes(t, f)
+	home, _ := antigravityHome(t, f)
+	src := filepath.Join(botSource(f), ".agents/skills/ak-cook")
+	f.Write(filepath.Join(src, "references/flow.md"), "flow")
+	mine := filepath.Join(f.Base, "my-skills")
+	f.Write(filepath.Join(mine, "references/notes.md"), "mine")
+	os.MkdirAll(filepath.Join(mine, "inner"), 0o755)
+	f.Symlink(filepath.Join(mine, "inner"), filepath.Join(src, "alias"))
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+
+	// acp's own link whose target is gone: sync and remove clean it up.
+	vcook := filepath.Join(verifier, "skills/ak-cook")
+	gone := filepath.Join(vcook, "gone.md")
+	f.Symlink(filepath.Join(src, "gone.md"), gone)
+	mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	if f.IsLink(gone) {
+		t.Fatal("sync kept acp's dangling link")
+	}
+	f.Symlink(filepath.Join(src, "gone.md"), gone)
+	mustOK(t, acp(t, f, "", "bots", "remove", verifier, "--apply"))
+	if f.Exists(vcook) || f.IsLink(gone) {
+		t.Fatal("remove kept acp's folder with its dangling link")
+	}
+
+	folder := filepath.Join(home, ".agents/skills")
+	refs := filepath.Join(folder, "ak-cook/references")
+	os.Remove(refs)
+	f.Symlink(src+"/alias/../references", refs)
+	before := testkit.Fingerprint(folder, mine, src)
+	r := acp(t, f, "", "bots", "sync", "--offline")
+	if r.code != 1 || !strings.Contains(r.stdout, filepath.Join(folder, "ak-cook")+" has references, which acp did not make; left alone") {
+		t.Fatalf("sync:\n%s", r.stdout)
+	}
+	sameTree(t, before, folder, mine, src)
+	r = acp(t, f, "", "bots", "remove", home, "--apply")
+	if r.code == 0 || !strings.Contains(r.stderr, "has references, which acp did not make; left alone") {
+		t.Fatalf("remove: %d\n%s\n%s", r.code, r.stdout, r.stderr)
+	}
+	sameTree(t, before, folder, mine, src)
+}
+
+// With no source for the home's runtime, an excluded link into the bot source is still noted as
+// kept, as it is when the source exists.
+func TestBotsNoteAKeptLinkWhileTheSourceIsMissing(t *testing.T) {
+	f := testkit.New(t)
+	home, _ := antigravityHome(t, f)
+	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"],
+  "agentkit": {"kit": "engineer", "channel": "beta", "skills": "all", "exclude": ["ak-cook"]}}`)
+	claudeCopy := filepath.Join(botSource(f), ".claude/skills/ak-cook")
+	f.Write(filepath.Join(claudeCopy, "SKILL.md"), "---\nname: ak-cook\n---\n")
+	link := filepath.Join(home, ".agents/skills/ak-cook")
+	f.Symlink(claudeCopy, link)
+	before := testkit.Fingerprint(home)
+
+	code, data := acpJSON(t, f, "bots")
+	if h := botHomeJSON(t, data, "reviewer"); code != 0 || fmt.Sprint(h["kept"]) != "[ak-cook]" || fmt.Sprint(h["stale"]) != "[]" {
+		t.Fatalf("bots --json: %v", h)
+	}
+	sameTree(t, before, home)
+}

@@ -466,10 +466,6 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 			log.Issue("cannot write %s: %v", dest, err)
 		}
 	}
-	if len(available) == 0 {
-		// No usable source: what the home has is all it gets, so nothing is stale.
-		return st
-	}
 	for _, name := range sortedNames(folder) {
 		p := filepath.Join(folder, name)
 		if wanted[name] {
@@ -482,6 +478,10 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 			}
 			continue
 		}
+		if len(available) == 0 {
+			// No usable source: what the home has is all it gets, so nothing is stale.
+			continue
+		}
 		st.Stale = append(st.Stale, name)
 		log.Change("- %s: %s", label, name)
 		log.Fact("bot_links_drift", h.Path)
@@ -490,12 +490,6 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 		}
 	}
 	return st
-}
-
-// linkPointsTo reports whether a symlink's target is the given path.
-func linkPointsTo(link, target string) bool {
-	t, ok := LinkTarget(link)
-	return ok && (t == filepath.Clean(target) || resolvePath(t) == resolvePath(target))
 }
 
 // UnlinkBotHome removes every skill folder acp made in a home's skills folder (see isBotSkill) and

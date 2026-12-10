@@ -43,6 +43,9 @@ func readBotMarker(dir, anchor string) (botMarker, bool) {
 		return botMarker{}, false
 	}
 	m := botMarker{Source: o.String("source"), SHA: o.String("skill_md_sha256")}
+	if _, err := hex.DecodeString(m.SHA); err != nil || len(m.SHA) != 64 {
+		return botMarker{}, false
+	}
 	if m.Source == "" || !filepath.IsAbs(m.Source) || !Within(filepath.Clean(m.Source), anchor) {
 		return botMarker{}, false
 	}
@@ -60,11 +63,21 @@ func isBotSkill(p, anchor string) bool {
 }
 
 // isBotEntryLink reports whether an entry of a skill folder acp made from source is a link acp
-// made: its target is exactly <source>/<entry name>. Any other link, even into the bot source, is
-// someone else's.
+// made: its raw target is exactly <source>/<entry name>, the string acp writes. Any other link,
+// even one that leads to the same place, is someone else's. A dangling acp link still counts.
 func isBotEntryLink(d, source string) bool {
-	t, ok := LinkTarget(d)
-	return ok && t == filepath.Join(source, filepath.Base(d))
+	t, err := os.Readlink(d)
+	return err == nil && t == filepath.Join(source, filepath.Base(d))
+}
+
+// isBotSkillMD reports whether md is the SKILL.md acp wrote: a regular file whose hash is sha.
+func isBotSkillMD(md, sha string) bool {
+	if fi, err := os.Lstat(md); err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	data, err := os.ReadFile(md)
+	sum := sha256.Sum256(data)
+	return err == nil && hex.EncodeToString(sum[:]) == sha
 }
 
 // botSkillPlan is what one skill folder needs.
@@ -112,7 +125,7 @@ func planBotSkill(dest, source, anchor string) botSkillPlan {
 		return p.block("is a folder acp did not make")
 	}
 	md := filepath.Join(dest, "SKILL.md")
-	if Exists(md) && (lstatIsLink(md) || fileSHA(md) != m.SHA) {
+	if Exists(md) && !isBotSkillMD(md, m.SHA) {
 		return p.block("has a SKILL.md changed by hand")
 	}
 	if !Exists(md) || m.Source != source || fileSHA(filepath.Join(source, "SKILL.md")) != m.SHA {
@@ -124,7 +137,7 @@ func planBotSkill(dest, source, anchor string) botSkillPlan {
 		switch {
 		case !Exists(d):
 			p.link[n] = target
-		case lstatIsLink(d) && linkPointsTo(d, target):
+		case isBotEntryLink(d, source):
 		case isBotEntryLink(d, m.Source):
 			p.link[n] = target
 		default:
@@ -200,8 +213,8 @@ func removeBotSkill(dest, anchor string, dry bool) error {
 		d := filepath.Join(dest, n)
 		switch {
 		case n == BotSkillMarker:
-		case n == "SKILL.md" && !lstatIsLink(d) && fileSHA(d) == m.SHA:
-		case isBotEntryLink(d, m.Source):
+		case n == "SKILL.md" && isBotSkillMD(d, m.SHA):
+		case n != "SKILL.md" && isBotEntryLink(d, m.Source):
 		default:
 			return fmt.Errorf("%s has %s, which acp did not make; left alone", dest, n)
 		}

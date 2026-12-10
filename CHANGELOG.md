@@ -16,10 +16,13 @@
   made such links; they came from a manual workaround). A wanted skill held by a link is reported
   as blocked with the way out (`rm <link>`, then `acp bots sync`); an unwanted `ak-*` link into the
   bot source is kept and noted (`i` in the `acp bots` table, `kept` in each home of `--json`)
-  without making the home unhealthy. Inside an acp folder, acp owns `SKILL.md` while its hash matches
-  the marker and a link only when its target is exactly `<marker source>/<entry name>`; anything
-  else there (for example a `references` link through an alias under `runtime/bot-skills`) is
-  reported and kept by `bots sync` and `bots remove`.
+  without making the home unhealthy, also while the source has no skills for the home. A marker
+  needs a SHA-256 of `SKILL.md`. Inside an acp folder, acp owns `SKILL.md` while it is a regular
+  file whose hash matches the marker, and a link only when its raw target string is exactly
+  `<marker source>/<entry name>`; anything else there (for example a `SKILL.md` linked into the
+  source, or a `references` link through an alias under `runtime/bot-skills`, or one that reaches
+  the source through a linked folder and `..`) is reported and kept by `bots sync` and
+  `bots remove`.
 - `acp bots sync` leaves every home untouched when the source did not refresh in that run
   (including a missing pin or an unreadable lock); each such home row then has a problem and is not
   ok. When the source has no skills for the home's runtime, it removes nothing until a usable source
