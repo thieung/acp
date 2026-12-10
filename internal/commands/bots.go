@@ -216,6 +216,13 @@ func runBotSync(e *Env, root *core.Root, o core.BotSyncOpts, quietWhenAbsent boo
 	r := core.NewEngine(root).SyncBots(context.Background(), c, o)
 	logs := append([]*core.Log{r.Source}, r.Logs...)
 	printLogs(e, logs)
+	// A kept link is only noted: it does not change the exit code or health.
+	for _, s := range r.States {
+		for _, n := range s.Kept {
+			e.Printf("  %s %s is a link into the bot source that acp did not make; kept (rm it if unwanted)\n",
+				e.Paint("2", "i"), filepath.Join(s.Home.Folder(), n))
+		}
+	}
 	e.Set("bot_homes", r.Object(root))
 	return hasIssues(logs), nil
 }

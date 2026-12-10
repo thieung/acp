@@ -250,7 +250,8 @@ acp bots remove ~/.orca/bots/scout --apply    # leave one bot out and take acp's
   `<marker source>/<entry name>` (a path that reaches the same place another way is not). A symlink in the skills folder is
   never acp's, wherever it points: a wanted skill held by one is reported as blocked (`rm` the link,
   then `acp bots sync`), and an unwanted `ak-*` link into the bot source is kept and noted (`i` in
-  the `acp bots` table, `kept` in `--json`) without making the home unhealthy. A
+  the `acp bots` table and in the `acp bots sync` output, `kept` in `--json`) without making the
+  home unhealthy. A
   folder without acp's marker, a `SKILL.md` changed by hand or anything else acp did not put in a
   skill folder is reported and left alone, by `bots sync` and `bots remove` alike.
 - When the source did not refresh in a sync (a failed install, a missing pin or an unreadable

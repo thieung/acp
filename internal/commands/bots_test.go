@@ -1272,3 +1272,33 @@ func TestBotsDoctorAndScanReportAnAntigravityHome(t *testing.T) {
 		t.Fatal("doctor or scan wrote through the symlinked .agents")
 	}
 }
+
+// bots sync prints one info line per kept link in its text output, without changing the exit code
+// or health.
+func TestBotsSyncPrintsAKeptLink(t *testing.T) {
+	f := testkit.New(t)
+	scout, _, _ := botHomes(t, f)
+	home, _ := antigravityHome(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"],
+  "agentkit": {"kit": "engineer", "channel": "beta", "skills": "all", "exclude": ["ak-cook"]}}`)
+	mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	scook, rcook := filepath.Join(scout, "skills/ak-cook"), filepath.Join(home, ".agents/skills/ak-cook")
+	f.Symlink(filepath.Join(botSource(f), ".claude/skills/ak-cook"), scook)
+	f.Symlink(filepath.Join(botSource(f), ".agents/skills/ak-cook"), rcook)
+
+	for _, args := range [][]string{{"bots", "sync", "--offline"}, {"bots", "sync"}, {"bots", "sync", "--dry-run"}} {
+		r := mustOK(t, acp(t, f, "", args...))
+		for _, p := range []string{scook, rcook} {
+			line := "i " + p + " is a link into the bot source that acp did not make; kept (rm it if unwanted)"
+			if strings.Count(r.stdout, line) != 1 {
+				t.Fatalf("%v: want one line %q:\n%s", args, line, r.stdout)
+			}
+		}
+	}
+	code, data := acpJSON(t, f, "bots", "sync", "--offline")
+	if bh := data["bot_homes"].(map[string]any); code != 0 || bh["healthy"] != true ||
+		!strings.Contains(fmt.Sprint(data["text"]), "i "+scook+" is a link into the bot source") {
+		t.Fatalf("sync --json with kept links: %d %v", code, data)
+	}
+}
