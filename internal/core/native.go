@@ -73,13 +73,21 @@ func InstalledVersion(m *Object) string { return m.Object("provenance").String("
 // kit owns (bestagentkits/agentkit#2981). Paths recorded outside the checkout, as after the repo
 // moved, are not judged, and a missing or unreadable index lists nothing.
 func MissingKitFiles(checkout, target, kit string) []string {
+	missing, _ := KitFilesMissing(checkout, target, kit)
+	return missing
+}
+
+// KitFilesMissing is MissingKitFiles, and index says the ownership index was there, readable and
+// not empty. Without one nothing can be judged, which a caller that must confirm a complete install
+// checks.
+func KitFilesMissing(checkout, target, kit string) (missing []string, index bool) {
 	data, err := os.ReadFile(filepath.Join(checkout, ".agentkit", "adapters", target, kit, ".agentkit", "native-skill-paths.json"))
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	var recorded []string
-	if json.Unmarshal(data, &recorded) != nil {
-		return nil
+	if json.Unmarshal(data, &recorded) != nil || len(recorded) == 0 {
+		return nil, false
 	}
 	roots := []string{filepath.Clean(checkout)}
 	if real, err := filepath.EvalSymlinks(checkout); err == nil && real != roots[0] {
@@ -103,7 +111,7 @@ func MissingKitFiles(checkout, target, kit string) []string {
 		}
 	}
 	sort.Strings(out)
-	return out
+	return out, true
 }
 
 // KitCatalog is every skill of a kit, as recorded by the installs across the fleet.

@@ -259,20 +259,24 @@ acp bots remove ~/.orca/bots/scout --apply    # leave one bot out and take acp's
   status`, `acp doctor` and `acp scan` report bot homes too.
 - A bot whose agent changed (for example `codex` to `antigravity`, or `antigravity` to `claude`)
   still has acp's skills in the skills folder of its previous runtime. acp keeps no record of the
-  previous agent, so a sync looks in the other runtime's skills folder of the home (`skills/` or
-  `.agents/skills/`) and removes acp's marker folders there (listed as stale, for example
-  `.agents/skills/ak-cook`). Orca's links, your folders and symlinks there stay, and so do the
-  folders. Like any removal, this waits for a usable source.
+  previous agent, so it looks in the other runtime's skills folder of the home (`skills/` or
+  `.agents/skills/`) and lists acp's marker folders there as `leftover` (for example
+  `.agents/skills/ak-cook`), with an `i` line in the `acp bots` table and in the `acp bots sync`
+  output. It does not remove them: the bot may still read them, through Orca's links or while the
+  new runtime's copy is blocked. A leftover does not change the exit code or health; once nothing
+  uses one, remove it by hand (`rm -r <home>/skills/ak-cook`).
 - `acp bots remove --apply` writes `bot-homes.json` first, then takes acp's skills out of each home
   that left it. A home it cannot clean (something acp did not make in one of its skill folders) is
   reported, the other homes are still cleaned and the exit code is 1; once the cause is gone,
   `acp bots remove <home> --apply` (or `--discover <dir> --apply`) cleans a home that is already
   out of the registration.
 - `acp bots sync --offline` (and `acp sync --all --offline`) uses the source as it is. When that
-  source is not complete at the pin (another version, no install, or files its install records are
-  missing, as a refresh that failed part way leaves it), it still adds and refreshes skills but
+  source is not complete at the pin (another version, no install, files its install records are
+  missing, as a refresh that failed part way leaves it, or no readable
+  `native-skill-paths.json` to check them against), it still adds and refreshes skills but
   removes none, and every home that gets skills from it has a problem (exit 1) until `acp bots
-  sync` refreshes the source.
+  sync` refreshes the source. A native `acp bots sync` holds back the same way for a source at
+  the pin without a readable `native-skill-paths.json`, which ak does not rewrite on its own.
 - Skills that call files under `.claude/hooks/` of the project they run in (`ak-github`,
   `ak-review-pr`, `ak-ship` read `.claude/hooks/lib/*.cjs`) do not find them in a bot home; they
   fall back or fail at that step.

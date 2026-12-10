@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -114,6 +115,9 @@ func printBotTable(e *Env, root *core.Root, r *core.BotReport) [][2]string {
 		for _, n := range s.Kept {
 			notes = append(notes, [2]string{label, "i " + filepath.ToSlash(filepath.Join(s.Home.SkillsDir(), n)) + " is a link into the bot source that acp did not make; kept (rm it if unwanted)"})
 		}
+		for _, l := range leftoverNotes(s) {
+			notes = append(notes, [2]string{label, "i " + l})
+		}
 	}
 	widths := make([]int, len(rows[0]))
 	for _, r := range rows {
@@ -193,6 +197,27 @@ func printBotNotes(e *Env, notes [][2]string, verbose bool) {
 	}
 }
 
+// leftoverNotes says, one line per folder, which of acp's skills a home's previous agent left in
+// another runtime's skills folder and how to remove them by hand: acp only reports them.
+func leftoverNotes(s *core.BotHomeState) []string {
+	var dirs []string
+	byDir := map[string][]string{}
+	for _, l := range s.Leftover {
+		dir, name := path.Split(l)
+		if _, ok := byDir[dir]; !ok {
+			dirs = append(dirs, dir)
+		}
+		byDir[dir] = append(byDir[dir], name)
+	}
+	var out []string
+	for _, dir := range dirs {
+		names := byDir[dir]
+		out = append(out, fmt.Sprintf("%s has %d acp skill(s) from the bot's previous agent (%s); acp keeps them: "+
+			"once nothing uses them, rm -r each from %s", dir, len(names), strings.Join(names, ", "), filepath.Join(s.Home.Path, dir)))
+	}
+	return out
+}
+
 // runBotSync syncs the bot homes under the root lock and prints the logs; it reports whether
 // anything failed. A missing bot-homes.json is nothing to do.
 func runBotSync(e *Env, root *core.Root, o core.BotSyncOpts, quietWhenAbsent bool) (bool, error) {
@@ -216,11 +241,14 @@ func runBotSync(e *Env, root *core.Root, o core.BotSyncOpts, quietWhenAbsent boo
 	r := core.NewEngine(root).SyncBots(context.Background(), c, o)
 	logs := append([]*core.Log{r.Source}, r.Logs...)
 	printLogs(e, logs)
-	// A kept link is only noted: it does not change the exit code or health.
+	// Kept links and leftover skills are only noted: they do not change the exit code or health.
 	for _, s := range r.States {
 		for _, n := range s.Kept {
 			e.Printf("  %s %s is a link into the bot source that acp did not make; kept (rm it if unwanted)\n",
 				e.Paint("2", "i"), filepath.Join(s.Home.Folder(), n))
+		}
+		for _, l := range leftoverNotes(s) {
+			e.Printf("  %s %s: %s\n", e.Paint("2", "i"), s.Home.Name, l)
 		}
 	}
 	e.Set("bot_homes", r.Object(root))
@@ -442,7 +470,6 @@ func botsEditRun(e *Env, a *Args, root *core.Root, add bool, paths, discover []s
 			e.Printf("  %s %s: remove acp's links (%d)\n", e.Paint("33", "-"), core.TildePath(h.Path), len(names))
 		}
 		if err != nil {
-			// One home's error does not stop the others.
 			e.Printf("  %s %s: %v\n", e.Paint("31", "!"), core.TildePath(h.Path), err)
 			failed = append(failed, err.Error())
 		}

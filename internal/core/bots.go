@@ -313,7 +313,10 @@ func (e *Engine) SyncBotSource(ctx context.Context, c *BotConfig, targets []stri
 // BotSourceState is one target of the source install.
 type BotSourceState struct {
 	Target, Installed, Pin string
-	OK                     bool
+	// Index says AgentKit's ownership index (native-skill-paths.json) of the install is readable.
+	// Without it acp cannot tell whether files of the pin are missing, so the source is not OK.
+	Index bool
+	OK    bool
 }
 
 // BotSourceStatus reads the source install for each target without changing anything.
@@ -323,8 +326,9 @@ func (e *Engine) BotSourceStatus(c *BotConfig, targets []string) []BotSourceStat
 	var out []BotSourceState
 	for _, t := range targets {
 		have := InstalledVersion(InstallManifest(src, t, c.Kit))
-		ok := pin != "" && have == pin && len(MissingKitFiles(src, t, c.Kit)) == 0
-		out = append(out, BotSourceState{Target: t, Installed: have, Pin: pin, OK: ok})
+		missing, index := KitFilesMissing(src, t, c.Kit)
+		ok := pin != "" && have == pin && index && len(missing) == 0
+		out = append(out, BotSourceState{Target: t, Installed: have, Pin: pin, Index: index, OK: ok})
 	}
 	return out
 }
@@ -339,9 +343,11 @@ type BotHomeState struct {
 	Stale    []string // acp's skill folders the selection no longer wants
 	Blocked  []string // wanted names held by something acp did not make
 	Kept     []string // unwanted ak-* links into the bot source: not acp's, kept, only noted
+	Leftover []string // acp's skill folders in another runtime's skills folder (<folder>/<name>): only noted
 }
 
-// OK reports a home with nothing to change and nothing in the way.
+// OK reports a home with nothing to change and nothing in the way. Kept links and leftover skills
+// are only noted and do not count.
 func (s *BotHomeState) OK() bool {
 	return s.Home.Problem == "" && len(s.Missing)+len(s.Outdated)+len(s.Stale)+len(s.Blocked) == 0
 }
@@ -358,7 +364,7 @@ func (s *BotHomeState) Object() *Object {
 	}
 	return Obj("path", s.Home.Path, "name", s.Home.Name, "agent", s.Home.Agent, "runtime", s.Home.Runtime,
 		"skills_folder", folder, "explicit", s.Home.Explicit, "wanted", s.Wanted, "linked", s.Linked, "missing", nonNil(s.Missing),
-		"outdated", nonNil(s.Outdated), "stale", nonNil(s.Stale), "blocked", nonNil(s.Blocked), "kept", nonNil(s.Kept), "problem", problem, "ok", s.OK())
+		"outdated", nonNil(s.Outdated), "stale", nonNil(s.Stale), "blocked", nonNil(s.Blocked), "kept", nonNil(s.Kept), "leftover", nonNil(s.Leftover), "problem", problem, "ok", s.OK())
 }
 
 // botSkillNames lists the ak-* skills of the source install for a runtime.
@@ -390,9 +396,10 @@ func (e *Engine) inAnyBotSource(c *BotConfig, name string) bool {
 // When this run's refresh of the home's source failed (srcFailed) it touches nothing and the home
 // has a problem; when the source has no skills for the home's runtime it removes nothing: the home
 // keeps the skills it has until a usable source exists. hold, when set, says why the source cannot
-// be trusted to list every skill (an --offline run on a source not at the pin): the pass adds and
-// refreshes skills but removes none, and the home has hold as its problem.
-func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed bool, hold string) *BotHomeState {
+// be trusted to list every skill (an --offline run on a source not at the pin, or a source whose
+// ownership index is gone): the pass adds and refreshes skills but removes none, and the home has
+// hold as its problem; holdHint says what clears it.
+func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed bool, hold, holdHint string) *BotHomeState {
 	st := &BotHomeState{Home: h}
 	label := h.Name
 	if h.Problem != "" {
@@ -418,7 +425,7 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 		target, _ := TargetOf(h.SourceRuntime())
 		st.Home.Problem = hold
 		log.Fact("bot_source_outdated", target)
-		log.Issue("%s: %s; --offline adds and refreshes skills but removes none until acp bots sync refreshes the source", label, hold)
+		log.Issue("%s: %s; %s", label, hold, holdHint)
 	}
 	anchor := e.Root.BotSkills()
 	available := e.botSkillNames(c, h.SourceRuntime())
@@ -450,7 +457,10 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 		}
 	} else {
 		target, _ := TargetOf(h.SourceRuntime())
-		log.Fact("bot_source_outdated", target)
+		if hold == "" {
+			// A hold already logged it.
+			log.Fact("bot_source_outdated", target)
+		}
 		if dry {
 			log.Change("~ %s: link the %s skills once the source install for %s exists", label, c.Kit, target)
 		} else {
@@ -500,7 +510,7 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 			continue
 		}
 		if !isBotSkill(p, anchor) {
-			if t, ok := LinkTarget(p); ok && strings.HasPrefix(name, "ak-") && Within(resolveAll(t), resolveAll(anchor)) {
+			if t, ok := rawLinkTarget(p); ok && strings.HasPrefix(name, "ak-") && Within(resolveAll(t), resolveAll(anchor)) {
 				st.Kept = append(st.Kept, name)
 				log.Ok("%s is a link into the bot source that acp did not make; kept (rm it if unwanted)", p)
 			}
@@ -522,18 +532,16 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 			log.Issue("cannot remove %s: %v", p, err)
 		}
 	}
-	if len(available) > 0 && hold == "" {
-		e.removePreviousRuntimeSkills(st, log, dry)
-	}
+	e.notePreviousRuntimeSkills(st, log)
 	return st
 }
 
-// removePreviousRuntimeSkills removes acp's skill folders (isBotSkill: real folders with acp's
-// marker) from the skills folders of the other runtimes, where a bot whose agent changed (codex to
-// antigravity, or claude to antigravity and back) still has them. Anything else there, such as
-// Orca's links, a folder without acp's marker or a symlink, stays, and so do the folders. Each
-// removal is listed under Stale as <folder>/<name>, relative to the home.
-func (e *Engine) removePreviousRuntimeSkills(st *BotHomeState, log *Log, dry bool) {
+// notePreviousRuntimeSkills lists, under Leftover as <folder>/<name> relative to the home, acp's
+// skill folders (isBotSkill: real folders with acp's marker) in the skills folders of the other
+// runtimes, where a bot whose agent changed (codex to antigravity, or claude to antigravity and
+// back) still has them. It only reports: the running agent, or Orca's links, may still read them,
+// and acp cannot tell whether the new runtime's copy works yet, so they stay until removed by hand.
+func (e *Engine) notePreviousRuntimeSkills(st *BotHomeState, log *Log) {
 	h, anchor := st.Home, e.Root.BotSkills()
 	for _, rel := range h.otherSkillsDirs() {
 		dir := filepath.Join(h.Path, rel)
@@ -541,34 +549,50 @@ func (e *Engine) removePreviousRuntimeSkills(st *BotHomeState, log *Log, dry boo
 			continue
 		}
 		for _, name := range sortedNames(dir) {
-			p := filepath.Join(dir, name)
-			if !isBotSkill(p, anchor) {
+			if !isBotSkill(filepath.Join(dir, name), anchor) {
 				continue
 			}
 			entry := filepath.ToSlash(filepath.Join(rel, name))
-			st.Stale = append(st.Stale, entry)
-			log.Change("- %s: %s (the bot's previous agent)", h.Name, entry)
-			log.Fact("bot_links_drift", h.Path)
-			if err := removeBotSkill(p, anchor, dry); err != nil {
-				log.Issue("cannot remove %s: %v", p, err)
-			}
+			st.Leftover = append(st.Leftover, entry)
+			log.Ok("%s: %s is acp's skill from the bot's previous agent; kept (remove it by hand once nothing uses it)", h.Name, entry)
 		}
 	}
 }
 
+// rawLinkTarget is a symlink's target as os.Readlink gives it, put after the link's folder when it
+// is relative, and not cleaned: "a/link/../b" must go through link before "..", as the system does.
+func rawLinkTarget(link string) (string, bool) {
+	dest, err := os.Readlink(link)
+	if err != nil {
+		return "", false
+	}
+	if !filepath.IsAbs(dest) {
+		dest = filepath.Dir(link) + string(filepath.Separator) + dest
+	}
+	return dest, true
+}
+
 // resolveAll resolves every link on the way to p, so two spellings of one place (/tmp and
-// /private/tmp, or a linked ACP_ROOT) compare equal. For a path that does not exist, such as the
-// target of a dangling link, it resolves the longest part that exists and keeps the rest as written.
+// /private/tmp, or a linked ACP_ROOT) compare equal. p is not cleaned first: a ".." after a link
+// goes up from where the link points, as the system resolves it. For a path that does not exist,
+// such as the target of a dangling link, it resolves the longest leading part that exists and
+// joins the rest as written.
 func resolveAll(p string) string {
-	p = filepath.Clean(p)
 	if real, err := filepath.EvalSymlinks(p); err == nil {
 		return real
 	}
-	parent := filepath.Dir(p)
-	if parent == p {
-		return p
+	sep := string(filepath.Separator)
+	parts := strings.Split(p, sep)
+	for i := len(parts) - 1; i > 0; i-- {
+		head := strings.Join(parts[:i], sep)
+		if head == "" {
+			head = sep
+		}
+		if real, err := filepath.EvalSymlinks(head); err == nil {
+			return filepath.Join(append([]string{real}, parts[i:]...)...)
+		}
 	}
-	return filepath.Join(resolveAll(parent), filepath.Base(p))
+	return filepath.Clean(p)
 }
 
 // UnlinkBotHome removes every skill folder acp made in a home's skills folder (see isBotSkill) and
@@ -661,8 +685,8 @@ func (r *BotReport) Object(root *Root) *Object {
 		"problems", AnyList(nonNil(c.Problems)), "healthy", r.Healthy())
 }
 
-// offlineHold says why an --offline run does not trust the source install for one target.
-func offlineHold(c *BotConfig, s BotSourceState) string {
+// sourceHold says why a run does not trust the source install for one target to list every skill.
+func sourceHold(c *BotConfig, s BotSourceState) string {
 	head := fmt.Sprintf("the %s source install for %s", c.Kit, s.Target)
 	switch {
 	case s.Pin == "":
@@ -671,6 +695,8 @@ func offlineHold(c *BotConfig, s BotSourceState) string {
 		return fmt.Sprintf("%s is not installed (pin %s)", head, s.Pin)
 	case s.Installed != s.Pin:
 		return fmt.Sprintf("%s is at %s, not the pin %s", head, s.Installed, s.Pin)
+	case !s.Index:
+		return fmt.Sprintf("%s has no readable native-skill-paths.json, so acp cannot confirm the files of the pin %s", head, s.Pin)
 	}
 	return fmt.Sprintf("%s is missing files of the pin %s", head, s.Pin)
 }
@@ -708,20 +734,27 @@ func (e *Engine) SyncBots(ctx context.Context, c *BotConfig, o BotSyncOpts) *Bot
 		// A dry run left the source as it was; links are planned against what is there now.
 		r.Sources = e.BotSourceStatus(c, r.Targets)
 	}
-	// An --offline run cannot tell a skill the pin dropped from one a refresh that failed part way
-	// did not write yet, so with a source that is not complete at the pin it removes nothing.
+	// A skill goes from a home only when its source is confirmed complete at the pin: at the pin,
+	// with a readable ownership index and none of its files missing. An --offline run cannot tell a
+	// skill the pin dropped from one a refresh that failed part way did not write yet. A native run
+	// does not refresh a source at the pin whose index is gone, so it cannot confirm it either; a
+	// source that a native run reinstalls or refreshes is judged after it (a dry run predicts it).
 	hold := map[string]string{}
+	hint := "acp adds and refreshes skills but removes none until the source install is complete at the pin"
 	if o.Offline && !o.Native {
-		for _, s := range r.Sources {
-			if !s.OK {
-				hold[s.Target] = offlineHold(c, s)
-			}
+		hint = "--offline adds and refreshes skills but removes none until acp bots sync refreshes the source"
+	}
+	for _, s := range r.Sources {
+		switch {
+		case s.OK || failed[s.Target]:
+		case o.Offline && !o.Native, o.Native && (!o.Dry || (s.Pin != "" && s.Installed == s.Pin && !s.Index)):
+			hold[s.Target] = sourceHold(c, s)
 		}
 	}
 	for _, h := range homes {
 		log := NewLog("  bot " + h.Name + "  " + h.Path)
 		target, _ := TargetOf(h.SourceRuntime())
-		r.States = append(r.States, e.SyncBotHome(c, h, log, o.Dry, failed[target], hold[target]))
+		r.States = append(r.States, e.SyncBotHome(c, h, log, o.Dry, failed[target], hold[target], hint))
 		r.Logs = append(r.Logs, log)
 	}
 	return r

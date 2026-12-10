@@ -110,3 +110,27 @@ func TestBotSkillMarkerDigestMustBeLowerCaseHex(t *testing.T) {
 		t.Fatalf("removeBotSkill took a folder with an upper-case digest: %v", err)
 	}
 }
+
+// A home held back because its source cannot be trusted, and whose source has no skills at all,
+// gets one bot_source_outdated fact, not one for the hold and one for the missing skills.
+func TestBotHomeHeldWithoutASourceLogsTheOutdatedSourceOnce(t *testing.T) {
+	base := t.TempDir()
+	home := filepath.Join(base, "bots/scout")
+	os.MkdirAll(home, 0o755)
+	e := NewEngine(&Root{Dir: filepath.Join(base, "cp")})
+	c := &BotConfig{Kit: "engineer", Channel: "beta", All: true}
+	for _, dry := range []bool{true, false} {
+		log := NewLog("scout")
+		st := e.SyncBotHome(c, BotHome{Path: home, Name: "scout", Agent: "claude", Runtime: "claude"}, log, dry, false,
+			"the engineer source install for claude-code is not installed (pin 1.0.0)", "hint")
+		n := 0
+		for _, f := range log.Facts {
+			if f.Code == "bot_source_outdated" {
+				n++
+			}
+		}
+		if n != 1 || st.OK() {
+			t.Fatalf("dry %v: %d bot_source_outdated facts (want 1), state %+v", dry, n, st)
+		}
+	}
+}

@@ -37,17 +37,22 @@
     `ACP_ROOT`), even a dangling one, is listed. `acp bots sync` now prints one `i` line per kept
     link; the exit code and health do not change.
   - `acp bots sync --offline` (and `acp sync --all --offline`) removes no skill while the source is
-    not complete at the pin (another version, not installed, or files its install records are
-    missing, as a refresh that failed part way leaves it). It still adds and refreshes, and each
-    home that gets skills from that source has a problem (exit 1) until `acp bots sync` refreshes
-    the source.
+    not complete at the pin (another version, not installed, files its install records are
+    missing, as a refresh that failed part way leaves it, or no readable
+    `native-skill-paths.json`). It still adds and refreshes, and each home that gets skills from
+    that source has a problem (exit 1) until `acp bots sync` refreshes the source. A native sync
+    holds back the same way for a source at the pin without a readable index, and the source row
+    is no longer `ok` then.
   - `acp bots remove --apply` writes `bot-homes.json` first, then cleans each home that left it. A
     home it cannot clean is reported, the other homes are still cleaned and the exit code is 1;
     `acp bots remove <home> --apply` (or `--discover <dir> --apply`) finishes a home that is
     already out of the registration. It also takes an emptied `.agents` out of an antigravity home.
-  - A sync removes acp's marker folders from the other runtime's skills folder of a home whose
-    agent changed (`skills/` or `.agents/skills/`), listed as stale (`.agents/skills/ak-cook`).
-    Orca's links, other folders and symlinks there stay, and so do the folders.
+  - acp lists its marker folders in the other runtime's skills folder of a home whose agent
+    changed (`skills/` or `.agents/skills/`) under a new `leftover` key (`.agents/skills/ak-cook`),
+    with an `i` line in the `acp bots` table and the `acp bots sync` output. It does not remove
+    them, and they do not change the exit code or health.
+  - The kept note follows a link's raw target as the system does, so a target that goes through
+    a link and then `..` out of the bot source is not listed.
 - `acp link` and `acp sync` link a worktree's runtime entry points (`.claude/settings.json`,
   `.claude/settings.local.json`, `.codex/config.toml`, `.codex/hooks.json`) last, after every
   hook, script, agent, skill and `.agentkit` file. A Claude Code or Codex session already starting
