@@ -256,6 +256,11 @@ acp bots remove ~/.orca/bots/scout --apply    # leave one bot out and take acp's
 - When the source did not refresh in a sync (a failed install, a missing pin or an unreadable
   lock), every home that gets skills from it is left as it is and its row has a problem. `acp
   status`, `acp doctor` and `acp scan` report bot homes too.
+- `acp bots sync --offline` (and `acp sync --all --offline`) uses the source as it is. When that
+  source is not complete at the pin (another version, no install, or files its install records are
+  missing, as a refresh that failed part way leaves it), it still adds and refreshes skills but
+  removes none, and every home that gets skills from it has a problem (exit 1) until `acp bots
+  sync` refreshes the source.
 - Skills that call files under `.claude/hooks/` of the project they run in (`ak-github`,
   `ak-review-pr`, `ak-ship` read `.claude/hooks/lib/*.cjs`) do not find them in a bot home; they
   fall back or fail at that step.

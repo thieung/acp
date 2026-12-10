@@ -221,7 +221,7 @@ func runBotSync(e *Env, root *core.Root, o core.BotSyncOpts, quietWhenAbsent boo
 }
 
 func botsSync(e *Env, a *Args, root *core.Root) (int, error) {
-	o := core.BotSyncOpts{Dry: a.Bool("dry-run"), Native: !a.Bool("offline")}
+	o := core.BotSyncOpts{Dry: a.Bool("dry-run"), Native: !a.Bool("offline"), Offline: a.Bool("offline")}
 	failed, err := runBotSync(e, root, o, false)
 	if err != nil {
 		return 0, err

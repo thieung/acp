@@ -369,8 +369,10 @@ func (e *Engine) inAnyBotSource(c *BotConfig, name string) bool {
 // acp's, wherever it points, and a wanted name held by one is reported. With dry it only reports.
 // When this run's refresh of the home's source failed (srcFailed) it touches nothing and the home
 // has a problem; when the source has no skills for the home's runtime it removes nothing: the home
-// keeps the skills it has until a usable source exists.
-func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed bool) *BotHomeState {
+// keeps the skills it has until a usable source exists. hold, when set, says why the source cannot
+// be trusted to list every skill (an --offline run on a source not at the pin): the pass adds and
+// refreshes skills but removes none, and the home has hold as its problem.
+func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed bool, hold string) *BotHomeState {
 	st := &BotHomeState{Home: h}
 	label := h.Name
 	if h.Problem != "" {
@@ -391,6 +393,12 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 		log.Issue("%s: %s/%s; left alone", label, h.Path, p)
 		log.Fact("bot_home_invalid", h.Path)
 		return st
+	}
+	if hold != "" {
+		target, _ := TargetOf(h.SourceRuntime())
+		st.Home.Problem = hold
+		log.Fact("bot_source_outdated", target)
+		log.Issue("%s: %s; --offline adds and refreshes skills but removes none until acp bots sync refreshes the source", label, hold)
 	}
 	anchor := e.Root.BotSkills()
 	available := e.botSkillNames(c, h.SourceRuntime())
@@ -482,6 +490,11 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 			// No usable source: what the home has is all it gets, so nothing is stale.
 			continue
 		}
+		if hold != "" {
+			// The source may have lost this skill part way through a refresh: keep it.
+			log.Ok("%s: %s is not in the source; kept while the source is not at the pin", label, name)
+			continue
+		}
 		st.Stale = append(st.Stale, name)
 		log.Change("- %s: %s", label, name)
 		log.Fact("bot_links_drift", h.Path)
@@ -534,8 +547,9 @@ func UnlinkBotHome(root *Root, h BotHome, dry bool) ([]string, error) {
 
 // BotSyncOpts control one bot-home sync.
 type BotSyncOpts struct {
-	Dry    bool
-	Native bool // install or refresh the source (false: links only)
+	Dry     bool
+	Native  bool // install or refresh the source (false: links only)
+	Offline bool // --offline: the source is used as it is, so one not at the pin removes nothing
 }
 
 // BotReport is one bot-home pass: the source install, then each home.
@@ -583,6 +597,20 @@ func (r *BotReport) Object(root *Root) *Object {
 		"problems", AnyList(nonNil(c.Problems)), "healthy", r.Healthy())
 }
 
+// offlineHold says why an --offline run does not trust the source install for one target.
+func offlineHold(c *BotConfig, s BotSourceState) string {
+	head := fmt.Sprintf("the %s source install for %s", c.Kit, s.Target)
+	switch {
+	case s.Pin == "":
+		return fmt.Sprintf("%s cannot be checked: no %s/%s pin", head, c.Channel, c.Kit)
+	case s.Installed == "":
+		return fmt.Sprintf("%s is not installed (pin %s)", head, s.Pin)
+	case s.Installed != s.Pin:
+		return fmt.Sprintf("%s is at %s, not the pin %s", head, s.Installed, s.Pin)
+	}
+	return fmt.Sprintf("%s is missing files of the pin %s", head, s.Pin)
+}
+
 // SyncBots brings the source install and every registered home in line with bot-homes.json. With
 // o.Dry it changes nothing, which is also how status and scan read the state.
 func (e *Engine) SyncBots(ctx context.Context, c *BotConfig, o BotSyncOpts) *BotReport {
@@ -616,10 +644,20 @@ func (e *Engine) SyncBots(ctx context.Context, c *BotConfig, o BotSyncOpts) *Bot
 		// A dry run left the source as it was; links are planned against what is there now.
 		r.Sources = e.BotSourceStatus(c, r.Targets)
 	}
+	// An --offline run cannot tell a skill the pin dropped from one a refresh that failed part way
+	// did not write yet, so with a source that is not complete at the pin it removes nothing.
+	hold := map[string]string{}
+	if o.Offline && !o.Native {
+		for _, s := range r.Sources {
+			if !s.OK {
+				hold[s.Target] = offlineHold(c, s)
+			}
+		}
+	}
 	for _, h := range homes {
 		log := NewLog("  bot " + h.Name + "  " + h.Path)
 		target, _ := TargetOf(h.SourceRuntime())
-		r.States = append(r.States, e.SyncBotHome(c, h, log, o.Dry, failed[target]))
+		r.States = append(r.States, e.SyncBotHome(c, h, log, o.Dry, failed[target], hold[target]))
 		r.Logs = append(r.Logs, log)
 	}
 	return r

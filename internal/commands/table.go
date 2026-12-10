@@ -112,7 +112,7 @@ func init() {
 				{name: "preset", kind: strFlag, meta: "LIST", help: "add: AgentKit skills every bot gets: all, presets such as minimal,pr"},
 				{name: "apply", kind: boolFlag, help: "add, remove: write bot-homes.json and sync; default is a preview"},
 				{name: "dry-run", kind: boolFlag, help: "sync: show what would change; change nothing"},
-				{name: "offline", kind: boolFlag, help: "sync: skip AgentKit; only links"}, verbose}, run: cmdBots},
+				{name: "offline", kind: boolFlag, help: "sync: skip AgentKit; only links (removes no skill while the source is not at the pin)"}, verbose}, run: cmdBots},
 		{name: "hooks", help: "session-start hooks that link worktrees", action: true,
 			pos: []posSpec{{name: "action", optional: true, def: "status", choices: []string{"status", "install", "uninstall"}}},
 			flags: []flagSpec{dryRun,
