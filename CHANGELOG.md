@@ -8,17 +8,22 @@
   `.agents/skills/`, the folder Antigravity loads, with the same real folders and
   `.acp-bot-skill.json` markers as `<home>/skills/` for Claude Code and Codex bots. `acp bots`,
   `acp bots add`, `acp bots remove`, `--dry-run`, `--json`, `acp doctor` and `acp scan` treat them
-  like the others; a link into the bot source left by the manual workaround becomes acp's folder,
-  and Orca's own entries in `.agents/skills` stay. `acp bots --json` gives each home's
+  like the others, and Orca's own entries in `.agents/skills` stay. `acp bots --json` gives each home's
   `skills_folder`. A home with another agent is still reported and left alone.
-- `acp bots` treats a link in a bot home as its own only when the link's name is a configured
-  `ak-*` skill and, after following every link, it is that same skill's folder in a bot source
-  install. An alias such as `my-review-shortcut` pointing at a skill in the bot source, or a link
-  that leaves the source through a linked folder inside it, now stays through `bots sync` and
-  `bots remove`.
-- `acp bots sync` keeps a home's skills when the source has no skills for the home's runtime or
-  when refreshing the source failed in that run; it reports the source and removes nothing until a
-  usable source exists.
+- `acp bots` owns only what its `.acp-bot-skill.json` marker records. At the top of a home's skills
+  folder that is the real folders with a valid marker; a symlink is never acp's, wherever it
+  points, so acp no longer adopts or removes links into the bot source (older acp releases never
+  made such links; they came from a manual workaround). A wanted skill held by a link is reported
+  as blocked with the way out (`rm <link>`, then `acp bots sync`); an unwanted `ak-*` link into the
+  bot source is kept and noted (`i` in the `acp bots` table, `kept` in each home of `--json`)
+  without making the home unhealthy. Inside an acp folder, acp owns `SKILL.md` while its hash matches
+  the marker and a link only when its target is exactly `<marker source>/<entry name>`; anything
+  else there (for example a `references` link through an alias under `runtime/bot-skills`) is
+  reported and kept by `bots sync` and `bots remove`.
+- `acp bots sync` leaves every home untouched when the source did not refresh in that run
+  (including a missing pin or an unreadable lock); each such home row then has a problem and is not
+  ok. When the source has no skills for the home's runtime, it removes nothing until a usable source
+  exists.
 - `acp bots add` and `acp bots remove` refuse `--apply` together with `--dry-run` (exit 2) before
   writing anything; `--dry-run` belongs to `acp bots sync`.
 - `acp link` and `acp sync` link a worktree's runtime entry points (`.claude/settings.json`,

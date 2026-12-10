@@ -111,6 +111,9 @@ func printBotTable(e *Env, root *core.Root, r *core.BotReport) [][2]string {
 		for _, n := range s.Blocked {
 			notes = append(notes, [2]string{label, "! " + filepath.ToSlash(filepath.Join(s.Home.SkillsDir(), n)) + " holds something acp did not make; left alone"})
 		}
+		for _, n := range s.Kept {
+			notes = append(notes, [2]string{label, "i " + filepath.ToSlash(filepath.Join(s.Home.SkillsDir(), n)) + " is a link into the bot source that acp did not make; kept (rm it if unwanted)"})
+		}
 	}
 	widths := make([]int, len(rows[0]))
 	for _, r := range rows {
@@ -159,6 +162,7 @@ func printBotNotes(e *Env, notes [][2]string, verbose bool) {
 		byLabel[n[0]] = append(byLabel[n[0]], n[1])
 	}
 	e.Printf("\n")
+	fix := false
 	for _, label := range order {
 		e.Printf("%s\n", e.Paint("1", label))
 		list := byLabel[label]
@@ -169,16 +173,24 @@ func printBotNotes(e *Env, notes [][2]string, verbose bool) {
 		for _, note := range shown {
 			sign, text := note[:1], note[2:]
 			color := "33"
-			if sign == "!" {
+			switch sign {
+			case "!":
 				color = "31"
+			case "i":
+				color = "2"
 			}
 			e.Printf("  %s %s\n", e.Paint(color, sign), text)
 		}
 		if len(list) > 5 && !verbose {
 			e.Printf("  %s\n", e.Paint("2", fmt.Sprintf("... %d more (-v)", len(list)-5)))
 		}
+		for _, note := range list {
+			fix = fix || note[:1] != "i" // a kept link is only noted; sync does not change it
+		}
 	}
-	e.Printf("%s\n", e.Paint("2", "\nfix: acp bots sync"))
+	if fix {
+		e.Printf("%s\n", e.Paint("2", "\nfix: acp bots sync"))
+	}
 }
 
 // runBotSync syncs the bot homes under the root lock and prints the logs; it reports whether
@@ -385,7 +397,7 @@ func botsEditRun(e *Env, a *Args, root *core.Root, add bool, paths, discover []s
 	}
 	unlinked := []any{}
 	for _, h := range dropped {
-		names, err := core.UnlinkBotHome(root, before, h, !apply)
+		names, err := core.UnlinkBotHome(root, h, !apply)
 		if err != nil {
 			return 0, err
 		}
