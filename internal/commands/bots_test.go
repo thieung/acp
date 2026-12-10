@@ -1194,3 +1194,81 @@ func TestBotsRemoveTakesAnEmptiedAgentsFolderOutOfAnAntigravityHome(t *testing.T
 		t.Fatal("remove must take out the emptied .agents/skills and keep .agents with the user's file")
 	}
 }
+
+// scanFindings is `acp scan --module hooks --json`, by code, then subject.
+func scanFindings(t *testing.T, f *testkit.Fixture) map[string]map[string]map[string]any {
+	t.Helper()
+	_, scan := acpJSON(t, f, "scan", "--module", "hooks")
+	out := map[string]map[string]map[string]any{}
+	for _, it := range scan["findings"].([]any) {
+		fd := it.(map[string]any)
+		code := fd["code"].(string)
+		if out[code] == nil {
+			out[code] = map[string]map[string]any{}
+		}
+		out[code][fmt.Sprint(fd["subject"])] = fd
+	}
+	return out
+}
+
+// acp doctor and acp scan read an antigravity home through the same dry sync as acp bots: the codex
+// source it needs, its drift in .agents/skills, a wanted name held by a link and a symlinked
+// .agents.
+func TestBotsDoctorAndScanReportAnAntigravityHome(t *testing.T) {
+	f := testkit.New(t)
+	home, orcaSkill := antigravityHome(t, f)
+	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"]}`)
+	folder := filepath.Join(home, ".agents/skills")
+
+	r := acp(t, f, "", "doctor")
+	if r.code != 1 || !strings.Contains(r.stdout, "reviewer  antigravity  0/0") || !strings.Contains(r.stdout, "fix: acp bots sync") {
+		t.Fatalf("doctor before a sync:\n%s", r.stdout)
+	}
+	if fd := scanFindings(t, f)["bot_source_outdated"]["bot-skills codex"]; fd == nil || fd["fix"].(map[string]any)["command"] != "acp bots sync" {
+		t.Fatalf("scan before a sync: %v", scanFindings(t, f))
+	}
+	if f.Exists(filepath.Join(folder, "ak-cook")) || f.Exists(botSource(f)) {
+		t.Fatal("doctor or scan wrote something")
+	}
+
+	mustOK(t, acp(t, f, "", "sync", "--all"))
+	if r := acp(t, f, "", "doctor"); r.code != 0 || !strings.Contains(r.stdout, "reviewer  antigravity  1/1") {
+		t.Fatalf("doctor after sync --all:\n%s", r.stdout)
+	}
+	if fs := scanFindings(t, f); len(fs["bot_links_drift"])+len(fs["bot_source_outdated"])+len(fs["bot_link_blocked"])+len(fs["bot_home_invalid"]) > 0 {
+		t.Fatalf("scan after sync --all: %v", fs)
+	}
+
+	// Missing, then held by a link.
+	cook := filepath.Join(folder, "ak-cook")
+	os.RemoveAll(cook)
+	if r := acp(t, f, "", "doctor"); r.code != 1 || !strings.Contains(r.stdout, "+ add ak-cook") {
+		t.Fatalf("doctor with a missing skill:\n%s", r.stdout)
+	}
+	if fd := scanFindings(t, f)["bot_links_drift"][home]; fd == nil || fd["params"].(map[string]any)["missing"] != "1" {
+		t.Fatalf("scan with a missing skill: %v", scanFindings(t, f))
+	}
+	f.Symlink(filepath.Join(botSource(f), ".agents/skills/ak-cook"), cook)
+	if r := acp(t, f, "", "doctor"); r.code != 1 || !strings.Contains(r.stdout, "! .agents/skills/ak-cook holds something acp did not make; left alone") {
+		t.Fatalf("doctor with a blocked skill:\n%s", r.stdout)
+	}
+	if fd := scanFindings(t, f)["bot_link_blocked"][cook]; fd == nil || fd["params"].(map[string]any)["path"] != cook {
+		t.Fatalf("scan with a blocked skill: %v", scanFindings(t, f))
+	}
+
+	// A symlinked .agents makes the home unusable.
+	os.Remove(orcaSkill)
+	os.RemoveAll(filepath.Join(home, ".agents"))
+	shared := filepath.Join(f.Base, "shared-agents")
+	os.MkdirAll(shared, 0o755)
+	f.Symlink(shared, filepath.Join(home, ".agents"))
+	if r := acp(t, f, "", "doctor"); r.code != 1 || !strings.Contains(r.stdout, "! .agents is a symlink; acp does not write through it") {
+		t.Fatalf("doctor with a symlinked .agents:\n%s", r.stdout)
+	}
+	if fd := scanFindings(t, f)["bot_home_invalid"][home]; fd == nil || fd["params"].(map[string]any)["problem"] != ".agents is a symlink; acp does not write through it" {
+		t.Fatalf("scan with a symlinked .agents: %v", scanFindings(t, f))
+	}
+	if entries, _ := os.ReadDir(shared); len(entries) != 0 {
+		t.Fatal("doctor or scan wrote through the symlinked .agents")
+	}
+}
