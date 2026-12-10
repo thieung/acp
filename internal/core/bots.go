@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -522,22 +523,27 @@ func resolveAll(p string) string {
 
 // UnlinkBotHome removes every skill folder acp made in a home's skills folder (see isBotSkill) and
 // the folder itself when that leaves it empty. It returns the removed names; a skill that holds
-// something acp did not make stays and is an error.
+// something acp did not make stays and is an error, and the other skills are still removed.
 func UnlinkBotHome(root *Root, h BotHome, dry bool) ([]string, error) {
 	folder := h.Folder()
 	if h.folderProblem() != "" || !isRealDir(folder) {
 		return nil, nil
 	}
 	var removed []string
+	var errs []error
 	for _, name := range sortedNames(folder) {
 		p := filepath.Join(folder, name)
 		if !isBotSkill(p, root.BotSkills()) {
 			continue
 		}
 		if err := removeBotSkill(p, root.BotSkills(), dry); err != nil {
-			return removed, err
+			errs = append(errs, err)
+			continue
 		}
 		removed = append(removed, name)
+	}
+	if len(errs) > 0 {
+		return removed, errors.Join(errs...)
 	}
 	if !dry && len(removed) > 0 {
 		os.Remove(folder) // only succeeds when empty; anything else inside stays

@@ -367,55 +367,86 @@ func botsEditRun(e *Env, a *Args, root *core.Root, add bool, paths, discover []s
 	if len(after.Problems) > 0 {
 		return 0, fail("bot-homes.json would be invalid: %s", strings.Join(after.Problems, "; "))
 	}
-	// Homes that leave the registration lose acp's links.
+	// Homes that leave the registration lose acp's skills. bots remove also cleans a home it names,
+	// or finds under a --discover folder it names, that is already out of the registration: that is
+	// how a remove whose cleanup failed for a home is finished once the cause is fixed.
+	// Homes compare by their resolved path, so a home named through an alias of a registered one
+	// stays registered and is not cleaned.
 	stay := map[string]bool{}
 	for _, h := range after.BotHomes() {
-		stay[h.Path] = true
+		stay[resolve(h.Path)] = true
 	}
 	var dropped []core.BotHome
+	seen := map[string]bool{}
+	drop := func(h core.BotHome) {
+		if key := resolve(h.Path); !stay[key] && !seen[key] {
+			seen[key] = true
+			dropped = append(dropped, h)
+		}
+	}
 	if before.Present {
 		for _, h := range before.BotHomes() {
-			if !stay[h.Path] {
-				dropped = append(dropped, h)
+			drop(h)
+		}
+	}
+	if !add {
+		named := core.ParseBotConfig(core.Obj("discover", core.AnyList(discover), "homes", core.AnyList(paths)), true)
+		for _, h := range named.BotHomes() {
+			if h.Problem == "" {
+				drop(h)
 			}
 		}
 	}
 	apply := a.Bool("apply")
 	e.Set("changes", core.AnyList(nonNilStrings(changes)))
 	e.Set("config", o)
-	e.Set("applied", apply && len(changes) > 0)
+	e.Set("applied", false)
 	if len(changes) == 0 {
 		e.Printf("bot-homes.json already says so; nothing to change\n")
-		return 0, nil
+		if len(dropped) == 0 {
+			return 0, nil
+		}
+	} else {
+		e.Printf("%s\n", e.Paint("1", root.BotHomesFile()))
+		for _, c := range changes {
+			e.Printf("  %s %s\n", e.Paint("33", c[:1]), c[2:])
+		}
+		for _, h := range after.BotHomes() {
+			e.Printf("  %s %s %s\n", e.Paint("2", "home"), core.TildePath(h.Path), e.Paint("2", h.Agent))
+		}
 	}
-	e.Printf("%s\n", e.Paint("1", root.BotHomesFile()))
-	for _, c := range changes {
-		e.Printf("  %s %s\n", e.Paint("33", c[:1]), c[2:])
-	}
-	for _, h := range after.BotHomes() {
-		e.Printf("  %s %s %s\n", e.Paint("2", "home"), core.TildePath(h.Path), e.Paint("2", h.Agent))
-	}
-	unlinked := []any{}
-	for _, h := range dropped {
-		names, err := core.UnlinkBotHome(root, h, !apply)
-		if err != nil {
+	if apply && len(changes) > 0 {
+		// The file goes first (WriteJSON writes a temp file and renames it): a home whose cleanup
+		// then fails is out of the registration all the same, and bots remove <home> --apply
+		// finishes it.
+		if err := core.WriteJSON(root.BotHomesFile(), o, 0o644); err != nil {
 			return 0, err
 		}
+		e.Printf("wrote %s\n", root.BotHomesFile())
+	}
+	unlinked := []any{}
+	var failed []string
+	for _, h := range dropped {
+		names, err := core.UnlinkBotHome(root, h, !apply)
 		for _, n := range names {
 			unlinked = append(unlinked, filepath.Join(h.Folder(), n))
 		}
 		if len(names) > 0 {
 			e.Printf("  %s %s: remove acp's links (%d)\n", e.Paint("33", "-"), core.TildePath(h.Path), len(names))
 		}
+		if err != nil {
+			// One home's error does not stop the others.
+			e.Printf("  %s %s: %v\n", e.Paint("31", "!"), core.TildePath(h.Path), err)
+			failed = append(failed, err.Error())
+		}
 	}
 	e.Set("unlinked", unlinked)
-	if !apply {
+	e.Set("applied", apply && (len(changes) > 0 || len(unlinked) > 0))
+	if !apply && (len(changes) > 0 || len(unlinked) > 0) {
 		e.Printf("%s\n", e.Paint("2", "preview: nothing was written; add --apply"))
-		return 0, nil
 	}
-	if err := core.WriteJSON(root.BotHomesFile(), o, 0o644); err != nil {
-		return 0, err
+	if len(failed) > 0 {
+		return 0, fail("%s", strings.Join(failed, "\nacp: "))
 	}
-	e.Printf("wrote %s\n", root.BotHomesFile())
 	return 0, nil
 }

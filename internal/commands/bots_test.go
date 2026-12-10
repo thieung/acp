@@ -1027,3 +1027,66 @@ func TestBotsOfflineSyncRemovesNothingWhileTheSourceIsNotAtThePin(t *testing.T) 
 	}
 	sameTree(t, before, kept...)
 }
+
+// bots remove --apply writes bot-homes.json first, then cleans each dropped home; a home whose
+// cleanup fails is reported, the other homes are still cleaned and the exit code is not zero.
+// Re-running remove for a home already out of the registration (by name or by its --discover
+// folder) finishes its cleanup once the cause is gone.
+func TestBotsRemoveWritesTheConfigFirstAndCleansEveryHomeItCan(t *testing.T) {
+	f := testkit.New(t)
+	scout, verifier, _ := botHomes(t, f)
+	home, _ := antigravityHome(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	// Homes are cleaned in discover order: reviewer, scout, verifier. scout and verifier each have
+	// a file in acp's folder that acp did not make.
+	smine, vmine := filepath.Join(scout, "skills/ak-cook/mine.md"), filepath.Join(verifier, "skills/ak-cook/mine.md")
+	f.Write(smine, "mine")
+	f.Write(vmine, "mine")
+
+	code, data := acpJSON(t, f, "bots", "remove", "--discover", "~/.orca/bots", "--apply")
+	cfg := readMap(t, filepath.Join(f.CP, "bot-homes.json"))
+	if code == 0 || fmt.Sprint(cfg["discover"]) != "[]" || !strings.Contains(fmt.Sprint(data["error"]), "has mine.md, which acp did not make; left alone") ||
+		fmt.Sprint(data["unlinked"]) != "["+filepath.Join(home, ".agents/skills/ak-cook")+"]" {
+		t.Fatalf("remove with a failing home: %d %v\nconfig %v", code, data, cfg)
+	}
+	if f.Exists(filepath.Join(home, ".agents/skills/ak-cook")) || !f.Exists(smine) || !f.Exists(vmine) {
+		t.Fatal("the first home was not cleaned or a failing home lost the user's file")
+	}
+
+	// By name: scout is out of the registration, and remove still finishes it.
+	os.Remove(smine)
+	r := mustOK(t, acp(t, f, "", "bots", "remove", scout, "--apply"))
+	if !strings.Contains(r.stdout, "already says so") || f.Exists(filepath.Join(scout, "skills/ak-cook")) {
+		t.Fatalf("re-run by name:\n%s", r.stdout)
+	}
+	// By --discover folder: verifier too.
+	os.Remove(vmine)
+	r = mustOK(t, acp(t, f, "", "bots", "remove", "--discover", "~/.orca/bots"))
+	if !strings.Contains(r.stdout, "remove acp's links (1)") || !f.IsDir(filepath.Join(verifier, "skills/ak-cook")) {
+		t.Fatalf("re-run preview:\n%s", r.stdout)
+	}
+	mustOK(t, acp(t, f, "", "bots", "remove", "--discover", "~/.orca/bots", "--apply"))
+	if f.Exists(filepath.Join(verifier, "skills/ak-cook")) {
+		t.Fatal("re-run by --discover did not clean verifier")
+	}
+	if got := readMap(t, filepath.Join(f.CP, "bot-homes.json")); fmt.Sprint(got) != fmt.Sprint(cfg) {
+		t.Fatalf("a re-run changed bot-homes.json: %v -> %v", cfg, got)
+	}
+}
+
+// A home named through an alias of a registered home is still registered: remove neither cleans it
+// nor counts it as dropped.
+func TestBotsRemoveLeavesARegisteredHomeNamedThroughAnAliasAlone(t *testing.T) {
+	f := testkit.New(t)
+	scout, _, _ := botHomes(t, f)
+	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "homes": ["`+scout+`"]}`)
+	mustOK(t, acp(t, f, "", "bots", "sync"))
+	alias := filepath.Join(f.Base, "scout-alias")
+	f.Symlink(scout, alias)
+	before := testkit.Fingerprint(filepath.Join(scout, "skills"), filepath.Join(f.CP, "bot-homes.json"))
+	code, data := acpJSON(t, f, "bots", "remove", alias, "--apply")
+	if u := fmt.Sprint(data["unlinked"]); code != 0 || (u != "[]" && u != "<nil>") {
+		t.Fatalf("remove through an alias: %d %v", code, data)
+	}
+	sameTree(t, before, filepath.Join(scout, "skills"), filepath.Join(f.CP, "bot-homes.json"))
+}

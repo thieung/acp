@@ -256,6 +256,11 @@ acp bots remove ~/.orca/bots/scout --apply    # leave one bot out and take acp's
 - When the source did not refresh in a sync (a failed install, a missing pin or an unreadable
   lock), every home that gets skills from it is left as it is and its row has a problem. `acp
   status`, `acp doctor` and `acp scan` report bot homes too.
+- `acp bots remove --apply` writes `bot-homes.json` first, then takes acp's skills out of each home
+  that left it. A home it cannot clean (something acp did not make in one of its skill folders) is
+  reported, the other homes are still cleaned and the exit code is 1; once the cause is gone,
+  `acp bots remove <home> --apply` (or `--discover <dir> --apply`) cleans a home that is already
+  out of the registration.
 - `acp bots sync --offline` (and `acp sync --all --offline`) uses the source as it is. When that
   source is not complete at the pin (another version, no install, or files its install records are
   missing, as a refresh that failed part way leaves it), it still adds and refreshes skills but
