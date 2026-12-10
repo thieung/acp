@@ -472,7 +472,7 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 			continue
 		}
 		if !isBotSkill(p, anchor) {
-			if t, ok := LinkTarget(p); ok && strings.HasPrefix(name, "ak-") && Within(t, anchor) {
+			if t, ok := LinkTarget(p); ok && strings.HasPrefix(name, "ak-") && Within(resolveAll(t), resolveAll(anchor)) {
 				st.Kept = append(st.Kept, name)
 				log.Ok("%s is a link into the bot source that acp did not make; kept (rm it if unwanted)", p)
 			}
@@ -490,6 +490,21 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 		}
 	}
 	return st
+}
+
+// resolveAll resolves every link on the way to p, so two spellings of one place (/tmp and
+// /private/tmp, or a linked ACP_ROOT) compare equal. For a path that does not exist, such as the
+// target of a dangling link, it resolves the longest part that exists and keeps the rest as written.
+func resolveAll(p string) string {
+	p = filepath.Clean(p)
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		return real
+	}
+	parent := filepath.Dir(p)
+	if parent == p {
+		return p
+	}
+	return filepath.Join(resolveAll(parent), filepath.Base(p))
 }
 
 // UnlinkBotHome removes every skill folder acp made in a home's skills folder (see isBotSkill) and

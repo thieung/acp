@@ -940,3 +940,32 @@ func TestBotsNoteAKeptLinkWhileTheSourceIsMissing(t *testing.T) {
 	}
 	sameTree(t, before, home)
 }
+
+// The kept note compares the link's target and the bot source in their resolved form: with
+// ACP_ROOT given through an alias (as /tmp is for /private/tmp), an excluded link written through
+// that alias, even a dangling one, is still listed as kept. The note is informational only.
+func TestBotsNoteAKeptLinkThroughAnAliasedRoot(t *testing.T) {
+	f := testkit.New(t)
+	scout, _, _ := botHomes(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	alias := filepath.Join(f.Base, "cp-alias")
+	f.Symlink(f.CP, alias)
+	t.Setenv("ACP_ROOT", alias)
+	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"],
+  "agentkit": {"kit": "engineer", "channel": "beta", "skills": "all", "exclude": ["ak-cook"]}}`)
+	mustOK(t, acp(t, f, "", "bots", "sync", "--offline")) // takes acp's ak-cook out of both homes
+	viaAlias := filepath.Join(alias, "runtime/bot-skills/engineer-beta/.claude/skills")
+	cook, gone := filepath.Join(scout, "skills/ak-cook"), filepath.Join(scout, "skills/ak-gone")
+	f.Symlink(filepath.Join(viaAlias, "ak-cook"), cook)
+	f.Symlink(filepath.Join(viaAlias, "ak-gone"), gone)
+	before := testkit.Fingerprint(filepath.Join(scout, "skills"))
+
+	code, data := acpJSON(t, f, "bots")
+	h := botHomeJSON(t, data, "scout")
+	if code != 0 || fmt.Sprint(h["kept"]) != "[ak-cook ak-gone]" || fmt.Sprint(h["stale"]) != "[]" || h["ok"] != true ||
+		data["bot_homes"].(map[string]any)["healthy"] != true {
+		t.Fatalf("bots --json through an aliased root: %v\n%v", h, data["bot_homes"])
+	}
+	mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	sameTree(t, before, filepath.Join(scout, "skills"))
+}
