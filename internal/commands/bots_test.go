@@ -970,108 +970,6 @@ func TestBotsNoteAKeptLinkThroughAnAliasedRoot(t *testing.T) {
 	sameTree(t, before, filepath.Join(scout, "skills"))
 }
 
-// A native refresh that failed part way can leave a source that is not at the pin or misses files
-// its install claims. An --offline sync then cannot tell a skill the pin dropped from one the
-// refresh did not write yet: it still adds and refreshes, removes nothing, and each home that gets
-// skills from that source is not ok with the reason.
-func TestBotsOfflineSyncRemovesNothingWhileTheSourceIsNotAtThePin(t *testing.T) {
-	f := testkit.New(t)
-	scout, verifier, _ := botHomes(t, f)
-	home, _ := antigravityHome(t, f)
-	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
-	csrc, xsrc := filepath.Join(botSource(f), ".claude/skills"), filepath.Join(botSource(f), ".agents/skills")
-	for _, src := range []string{csrc, xsrc} {
-		f.Write(filepath.Join(src, "ak-plan/SKILL.md"), "---\nname: ak-plan\n---\n")
-	}
-	mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
-	kept := []string{filepath.Join(scout, "skills/ak-plan"), filepath.Join(verifier, "skills/ak-cook"),
-		filepath.Join(home, ".agents/skills/ak-cook")}
-	for _, p := range kept {
-		if !f.IsDir(p) {
-			t.Fatalf("%s was not made", p)
-		}
-	}
-
-	// Half written: the Claude Code install still records the old version and lost ak-plan; the
-	// Codex install is at the pin but lost ak-cook, a file its install claims. A new skill arrived.
-	manifest := filepath.Join(botSource(f), ".agentkit/adapters/claude-code/engineer/.agentkit/install-manifest.json")
-	f.Write(manifest, strings.Replace(f.Read(manifest), "3.0.0-beta.36", "3.0.0-beta.35", 1))
-	os.RemoveAll(filepath.Join(csrc, "ak-plan"))
-	os.RemoveAll(filepath.Join(xsrc, "ak-cook"))
-	f.Write(filepath.Join(xsrc, "ak-ship/SKILL.md"), "---\nname: ak-ship\n---\n")
-	before := testkit.Fingerprint(kept...)
-
-	code, data := acpJSON(t, f, "bots", "sync", "--offline", "--dry-run")
-	if h := botHomeJSON(t, data, "verifier"); code != 1 || fmt.Sprint(h["stale"]) != "[]" || h["ok"] != false {
-		t.Fatalf("dry run: %d %v", code, h)
-	}
-	r := acp(t, f, "", "bots", "sync", "--offline")
-	if r.code != 1 ||
-		!strings.Contains(r.stdout, "scout: the engineer source install for claude-code is at 3.0.0-beta.35, not the pin 3.0.0-beta.36; --offline adds and refreshes skills but removes none until acp bots sync refreshes the source") ||
-		!strings.Contains(r.stdout, "verifier: the engineer source install for codex is missing files of the pin 3.0.0-beta.36") ||
-		!strings.Contains(r.stdout, "reviewer: the engineer source install for codex is missing files of the pin 3.0.0-beta.36") ||
-		strings.Contains(r.stdout, "- scout") || strings.Contains(r.stdout, "- verifier") || strings.Contains(r.stdout, "- reviewer") {
-		t.Fatalf("offline sync on a half-written source:\n%s", r.stdout)
-	}
-	sameTree(t, before, kept...)
-	botSkill(t, f, filepath.Join(verifier, "skills/ak-ship"), filepath.Join(xsrc, "ak-ship"))
-	botSkill(t, f, filepath.Join(home, ".agents/skills/ak-ship"), filepath.Join(xsrc, "ak-ship"))
-
-	code, data = acpJSON(t, f, "bots", "sync", "--offline")
-	for name, target := range map[string]string{"scout": "claude-code", "verifier": "codex", "reviewer": "codex"} {
-		h := botHomeJSON(t, data, name)
-		if code != 1 || h["ok"] != false || !strings.HasPrefix(fmt.Sprint(h["problem"]), "the engineer source install for "+target+" is ") ||
-			fmt.Sprint(h["stale"]) != "[]" {
-			t.Fatalf("%s: %d %v", name, code, h)
-		}
-	}
-	sameTree(t, before, kept...)
-}
-
-// A source install at the pin is complete only when its ownership index (native-skill-paths.json)
-// says so. Without a readable index acp cannot tell a skill the pin dropped from one the source
-// lost, so a sync (--offline or native, where ak does not refresh a source at the pin) removes
-// nothing, and every home on that source is not ok (exit 1).
-func TestBotsSyncRemovesNothingWithoutTheSourceIndex(t *testing.T) {
-	f := testkit.New(t)
-	scout, verifier, _ := botHomes(t, f)
-	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
-	for _, src := range []string{".claude/skills", ".agents/skills"} {
-		f.Write(filepath.Join(botSource(f), src, "ak-plan/SKILL.md"), "---\nname: ak-plan\n---\n")
-	}
-	mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
-	meta := func(target string) string {
-		return filepath.Join(botSource(f), ".agentkit/adapters", target, "engineer/.agentkit/native-skill-paths.json")
-	}
-	os.Remove(meta("claude-code"))        // missing
-	f.Write(meta("codex"), "[\"not json") // unreadable
-	os.RemoveAll(filepath.Join(botSource(f), ".claude/skills/ak-cook"))
-	os.RemoveAll(filepath.Join(botSource(f), ".agents/skills/ak-cook"))
-	cooks := []string{filepath.Join(scout, "skills/ak-cook"), filepath.Join(verifier, "skills/ak-cook")}
-	before := testkit.Fingerprint(cooks...)
-
-	_, data := acpJSON(t, f, "bots")
-	for _, it := range data["bot_homes"].(map[string]any)["source_targets"].([]any) {
-		if s := it.(map[string]any); s["ok"] != false || data["bot_homes"].(map[string]any)["healthy"] != false {
-			t.Fatalf("a source without a readable index must not be ok: %v", s)
-		}
-	}
-	for _, args := range [][]string{{"bots", "sync", "--offline"}, {"bots", "sync", "--dry-run"}, {"bots", "sync"}} {
-		r := acp(t, f, "", args...)
-		if r.code != 1 || strings.Contains(r.stdout, "- scout") || strings.Contains(r.stdout, "- verifier") ||
-			!strings.Contains(r.stdout, "scout: the engineer source install for claude-code has no readable native-skill-paths.json, so acp cannot confirm the files of the pin 3.0.0-beta.36") ||
-			!strings.Contains(r.stdout, "verifier: the engineer source install for codex has no readable native-skill-paths.json") {
-			t.Fatalf("%v without the source index: %d\n%s", args, r.code, r.stdout)
-		}
-		sameTree(t, before, cooks...)
-	}
-	code, data := acpJSON(t, f, "bots", "sync", "--offline")
-	if h := botHomeJSON(t, data, "scout"); code != 1 || h["ok"] != false || fmt.Sprint(h["stale"]) != "[]" ||
-		!strings.Contains(fmt.Sprint(h["problem"]), "has no readable native-skill-paths.json") {
-		t.Fatalf("scout row without the source index: %d %v", code, h)
-	}
-}
-
 // The kept note follows a link's target as the system does, from the raw os.Readlink string: a
 // target that goes through a link and then ".." ends where that link points, not where the path
 // reads. A link that only reads as inside the bot source is not listed (and still not touched).
@@ -1266,8 +1164,8 @@ func TestBotsKeepThePreviousAgentsSkillWhileTheNewOneIsBlocked(t *testing.T) {
 	}
 }
 
-// With no usable source for the new runtime, or an --offline source not at the pin, the skills the
-// previous runtime left stay: what the home has is all it gets until a usable source exists.
+// With an --offline source not at the pin, or no usable source for the new runtime, the skills the
+// previous runtime left stay: acp only reports them.
 func TestBotsKeepThePreviousAgentsSkillsWhileTheSourceIsUnusable(t *testing.T) {
 	f := testkit.New(t)
 	scout, _, _ := botHomes(t, f)
@@ -1278,7 +1176,7 @@ func TestBotsKeepThePreviousAgentsSkillsWhileTheSourceIsUnusable(t *testing.T) {
 	f.Write(manifest, strings.Replace(f.Read(manifest), "3.0.0-beta.36", "3.0.0-beta.35", 1))
 	before := testkit.Fingerprint(cook)
 	r := acp(t, f, "", "bots", "sync", "--offline")
-	if r.code != 1 || strings.Contains(r.stdout, "- scout: skills/ak-cook") {
+	if r.code != 0 || strings.Contains(r.stdout, "- scout: skills/ak-cook") {
 		t.Fatalf("offline sync on a source not at the pin:\n%s", r.stdout)
 	}
 	sameTree(t, before, cook)

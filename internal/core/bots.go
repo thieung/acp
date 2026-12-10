@@ -313,10 +313,7 @@ func (e *Engine) SyncBotSource(ctx context.Context, c *BotConfig, targets []stri
 // BotSourceState is one target of the source install.
 type BotSourceState struct {
 	Target, Installed, Pin string
-	// Index says AgentKit's ownership index (native-skill-paths.json) of the install is readable.
-	// Without it acp cannot tell whether files of the pin are missing, so the source is not OK.
-	Index bool
-	OK    bool
+	OK                     bool
 }
 
 // BotSourceStatus reads the source install for each target without changing anything.
@@ -326,9 +323,8 @@ func (e *Engine) BotSourceStatus(c *BotConfig, targets []string) []BotSourceStat
 	var out []BotSourceState
 	for _, t := range targets {
 		have := InstalledVersion(InstallManifest(src, t, c.Kit))
-		missing, index := KitFilesMissing(src, t, c.Kit)
-		ok := pin != "" && have == pin && index && len(missing) == 0
-		out = append(out, BotSourceState{Target: t, Installed: have, Pin: pin, Index: index, OK: ok})
+		ok := pin != "" && have == pin && len(MissingKitFiles(src, t, c.Kit)) == 0
+		out = append(out, BotSourceState{Target: t, Installed: have, Pin: pin, OK: ok})
 	}
 	return out
 }
@@ -395,11 +391,8 @@ func (e *Engine) inAnyBotSource(c *BotConfig, name string) bool {
 // acp's, wherever it points, and a wanted name held by one is reported. With dry it only reports.
 // When this run's refresh of the home's source failed (srcFailed) it touches nothing and the home
 // has a problem; when the source has no skills for the home's runtime it removes nothing: the home
-// keeps the skills it has until a usable source exists. hold, when set, says why the source cannot
-// be trusted to list every skill (an --offline run on a source not at the pin, or a source whose
-// ownership index is gone): the pass adds and refreshes skills but removes none, and the home has
-// hold as its problem; holdHint says what clears it.
-func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed bool, hold, holdHint string) *BotHomeState {
+// keeps the skills it has until a usable source exists.
+func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed bool) *BotHomeState {
 	st := &BotHomeState{Home: h}
 	label := h.Name
 	if h.Problem != "" {
@@ -420,12 +413,6 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 		log.Issue("%s: %s/%s; left alone", label, h.Path, p)
 		log.Fact("bot_home_invalid", h.Path)
 		return st
-	}
-	if hold != "" {
-		target, _ := TargetOf(h.SourceRuntime())
-		st.Home.Problem = hold
-		log.Fact("bot_source_outdated", target)
-		log.Issue("%s: %s; %s", label, hold, holdHint)
 	}
 	anchor := e.Root.BotSkills()
 	available := e.botSkillNames(c, h.SourceRuntime())
@@ -457,10 +444,7 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 		}
 	} else {
 		target, _ := TargetOf(h.SourceRuntime())
-		if hold == "" {
-			// A hold already logged it.
-			log.Fact("bot_source_outdated", target)
-		}
+		log.Fact("bot_source_outdated", target)
 		if dry {
 			log.Change("~ %s: link the %s skills once the source install for %s exists", label, c.Kit, target)
 		} else {
@@ -518,11 +502,6 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 		}
 		if len(available) == 0 {
 			// No usable source: what the home has is all it gets, so nothing is stale.
-			continue
-		}
-		if hold != "" {
-			// The source may have lost this skill part way through a refresh: keep it.
-			log.Ok("%s: %s is not in the source; kept while the source is not at the pin", label, name)
 			continue
 		}
 		st.Stale = append(st.Stale, name)
@@ -635,9 +614,8 @@ func UnlinkBotHome(root *Root, h BotHome, dry bool) ([]string, error) {
 
 // BotSyncOpts control one bot-home sync.
 type BotSyncOpts struct {
-	Dry     bool
-	Native  bool // install or refresh the source (false: links only)
-	Offline bool // --offline: the source is used as it is, so one not at the pin removes nothing
+	Dry    bool
+	Native bool // install or refresh the source (false: links only)
 }
 
 // BotReport is one bot-home pass: the source install, then each home.
@@ -685,22 +663,6 @@ func (r *BotReport) Object(root *Root) *Object {
 		"problems", AnyList(nonNil(c.Problems)), "healthy", r.Healthy())
 }
 
-// sourceHold says why a run does not trust the source install for one target to list every skill.
-func sourceHold(c *BotConfig, s BotSourceState) string {
-	head := fmt.Sprintf("the %s source install for %s", c.Kit, s.Target)
-	switch {
-	case s.Pin == "":
-		return fmt.Sprintf("%s cannot be checked: no %s/%s pin", head, c.Channel, c.Kit)
-	case s.Installed == "":
-		return fmt.Sprintf("%s is not installed (pin %s)", head, s.Pin)
-	case s.Installed != s.Pin:
-		return fmt.Sprintf("%s is at %s, not the pin %s", head, s.Installed, s.Pin)
-	case !s.Index:
-		return fmt.Sprintf("%s has no readable native-skill-paths.json, so acp cannot confirm the files of the pin %s", head, s.Pin)
-	}
-	return fmt.Sprintf("%s is missing files of the pin %s", head, s.Pin)
-}
-
 // SyncBots brings the source install and every registered home in line with bot-homes.json. With
 // o.Dry it changes nothing, which is also how status and scan read the state.
 func (e *Engine) SyncBots(ctx context.Context, c *BotConfig, o BotSyncOpts) *BotReport {
@@ -734,27 +696,10 @@ func (e *Engine) SyncBots(ctx context.Context, c *BotConfig, o BotSyncOpts) *Bot
 		// A dry run left the source as it was; links are planned against what is there now.
 		r.Sources = e.BotSourceStatus(c, r.Targets)
 	}
-	// A skill goes from a home only when its source is confirmed complete at the pin: at the pin,
-	// with a readable ownership index and none of its files missing. An --offline run cannot tell a
-	// skill the pin dropped from one a refresh that failed part way did not write yet. A native run
-	// does not refresh a source at the pin whose index is gone, so it cannot confirm it either; a
-	// source that a native run reinstalls or refreshes is judged after it (a dry run predicts it).
-	hold := map[string]string{}
-	hint := "acp adds and refreshes skills but removes none until the source install is complete at the pin"
-	if o.Offline && !o.Native {
-		hint = "--offline adds and refreshes skills but removes none until acp bots sync refreshes the source"
-	}
-	for _, s := range r.Sources {
-		switch {
-		case s.OK || failed[s.Target]:
-		case o.Offline && !o.Native, o.Native && (!o.Dry || (s.Pin != "" && s.Installed == s.Pin && !s.Index)):
-			hold[s.Target] = sourceHold(c, s)
-		}
-	}
 	for _, h := range homes {
 		log := NewLog("  bot " + h.Name + "  " + h.Path)
 		target, _ := TargetOf(h.SourceRuntime())
-		r.States = append(r.States, e.SyncBotHome(c, h, log, o.Dry, failed[target], hold[target], hint))
+		r.States = append(r.States, e.SyncBotHome(c, h, log, o.Dry, failed[target]))
 		r.Logs = append(r.Logs, log)
 	}
 	return r

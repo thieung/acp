@@ -36,13 +36,6 @@
     written through an alias of the control plane (`/tmp` for `/private/tmp`, a linked
     `ACP_ROOT`), even a dangling one, is listed. `acp bots sync` now prints one `i` line per kept
     link; the exit code and health do not change.
-  - `acp bots sync --offline` (and `acp sync --all --offline`) removes no skill while the source is
-    not complete at the pin (another version, not installed, files its install records are
-    missing, as a refresh that failed part way leaves it, or no readable
-    `native-skill-paths.json`). It still adds and refreshes, and each home that gets skills from
-    that source has a problem (exit 1) until `acp bots sync` refreshes the source. A native sync
-    holds back the same way for a source at the pin without a readable index, and the source row
-    is no longer `ok` then.
   - `acp bots remove --apply` writes `bot-homes.json` first, then cleans each home that left it. A
     home it cannot clean is reported, the other homes are still cleaned and the exit code is 1;
     `acp bots remove <home> --apply` (or `--discover <dir> --apply`) finishes a home that is

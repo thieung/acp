@@ -115,7 +115,7 @@ func cmdSync(e *Env, a *Args) (int, error) {
 	failed := syncProjects(e, root, projects, o)
 	if a.Bool("all") {
 		// Bot homes have no repo; --all covers them too (`acp bots sync` alone).
-		botFailed, err := runBotSync(e, root, core.BotSyncOpts{Dry: o.Dry, Native: o.Native, Offline: !o.Native}, true)
+		botFailed, err := runBotSync(e, root, core.BotSyncOpts{Dry: o.Dry, Native: o.Native}, true)
 		if err != nil {
 			return 0, err
 		}

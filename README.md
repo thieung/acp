@@ -270,13 +270,6 @@ acp bots remove ~/.orca/bots/scout --apply    # leave one bot out and take acp's
   reported, the other homes are still cleaned and the exit code is 1; once the cause is gone,
   `acp bots remove <home> --apply` (or `--discover <dir> --apply`) cleans a home that is already
   out of the registration.
-- `acp bots sync --offline` (and `acp sync --all --offline`) uses the source as it is. When that
-  source is not complete at the pin (another version, no install, files its install records are
-  missing, as a refresh that failed part way leaves it, or no readable
-  `native-skill-paths.json` to check them against), it still adds and refreshes skills but
-  removes none, and every home that gets skills from it has a problem (exit 1) until `acp bots
-  sync` refreshes the source. A native `acp bots sync` holds back the same way for a source at
-  the pin without a readable `native-skill-paths.json`, which ak does not rewrite on its own.
 - Skills that call files under `.claude/hooks/` of the project they run in (`ak-github`,
   `ak-review-pr`, `ak-ship` read `.claude/hooks/lib/*.cjs`) do not find them in a bot home; they
   fall back or fail at that step.
