@@ -596,7 +596,15 @@ func UnlinkBotHome(root *Root, h BotHome, dry bool) ([]string, error) {
 		return removed, errors.Join(errs...)
 	}
 	if !dry && len(removed) > 0 {
-		os.Remove(folder) // only succeeds when empty; anything else inside stays
+		// The skills folder, then the folders on the way to it (.agents for .agents/skills), each
+		// only when empty and never through a symlink: anything else inside stays, and so does
+		// the folder.
+		for rel := h.SkillsDir(); rel != "." && rel != string(filepath.Separator); rel = filepath.Dir(rel) {
+			p := filepath.Join(h.Path, rel)
+			if lstatIsLink(p) || !isRealDir(p) || os.Remove(p) != nil {
+				break
+			}
+		}
 	}
 	return removed, nil
 }

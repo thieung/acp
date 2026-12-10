@@ -1169,3 +1169,28 @@ func TestBotsKeepThePreviousAgentsSkillsWhileTheSourceIsUnusable(t *testing.T) {
 	}
 	sameTree(t, before, cook)
 }
+
+// bots remove --apply takes an emptied .agents/skills out of an antigravity home and then .agents,
+// each only when nothing else is in it.
+func TestBotsRemoveTakesAnEmptiedAgentsFolderOutOfAnAntigravityHome(t *testing.T) {
+	f := testkit.New(t)
+	home, orcaSkill := antigravityHome(t, f)
+	os.Remove(orcaSkill)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	if !f.IsDir(filepath.Join(home, ".agents/skills/ak-cook")) {
+		t.Fatal("add --apply did not sync")
+	}
+	mustOK(t, acp(t, f, "", "bots", "remove", home, "--apply"))
+	if f.Exists(filepath.Join(home, ".agents")) || !f.Exists(filepath.Join(home, "bot.json")) {
+		t.Fatal("remove left an empty .agents (or took more than that)")
+	}
+
+	// Something else in .agents keeps it; only the emptied skills folder goes.
+	mustOK(t, acp(t, f, "", "bots", "add", home, "--apply"))
+	cfg := filepath.Join(home, ".agents/config.json")
+	f.Write(cfg, "{}")
+	mustOK(t, acp(t, f, "", "bots", "remove", home, "--apply"))
+	if f.Exists(filepath.Join(home, ".agents/skills")) || f.Read(cfg) != "{}" {
+		t.Fatal("remove must take out the emptied .agents/skills and keep .agents with the user's file")
+	}
+}
