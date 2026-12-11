@@ -112,6 +112,9 @@ func printBotTable(e *Env, root *core.Root, r *core.BotReport) [][2]string {
 		for _, n := range s.Blocked {
 			notes = append(notes, [2]string{label, "! " + filepath.ToSlash(filepath.Join(s.Home.SkillsDir(), n)) + " holds something acp did not make; left alone"})
 		}
+		for _, n := range s.Unsourced {
+			notes = append(notes, [2]string{label, "! " + n + " is selected but the " + c.Kit + " source does not have it; kept (drop it from skills or add it to exclude to remove it)"})
+		}
 		for _, n := range s.Kept {
 			notes = append(notes, [2]string{label, "i " + filepath.ToSlash(filepath.Join(s.Home.SkillsDir(), n)) + " is a link into the bot source that acp did not make; kept (rm it if unwanted)"})
 		}

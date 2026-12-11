@@ -418,6 +418,16 @@
         "skill"
       ]
     },
+    "bot_skill_unsourced": {
+      "title": "Bot {bot} keeps skill {skill}, which the {kit} source no longer has",
+      "what": "bot-homes.json still selects {skill}, but the {kit} source install for {target} does not have it, so acp keeps the copy it placed at {path} as it is.",
+      "why": "acp removes one of its skills only when bot-homes.json drops it, so an incomplete or stale source install never takes skills away from a bot.",
+      "ignore": "Bot {bot} keeps using its old copy of {skill}, which no longer gets updates from the source.",
+      "todo": "To remove it, drop {skill} from agentkit.skills or add it to agentkit.exclude in bot-homes.json, then run acp bots sync. To keep it, leave bot-homes.json as it is.",
+      "glossary": [
+        "skill"
+      ]
+    },
     "bot_home_invalid": {
       "title": "A bot home in bot-homes.json cannot be used",
       "what": "{home}: {problem}.",

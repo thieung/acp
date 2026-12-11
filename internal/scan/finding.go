@@ -35,7 +35,7 @@ var Codes = []string{
 	"hook_target_missing", "hook_duplicate", "acp_hook_missing", "acp_hook_legacy", "acp_hook_stale",
 	"mcp_command_missing", "global_skill_drift", "skill_link_broken", "skill_dir_without_skill_md",
 	"skill_copy_drift",
-	"bot_source_outdated", "bot_links_drift", "bot_link_blocked", "bot_home_invalid",
+	"bot_source_outdated", "bot_links_drift", "bot_link_blocked", "bot_skill_unsourced", "bot_home_invalid",
 	"check_timed_out", "check_failed",
 }
 
