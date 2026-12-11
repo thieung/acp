@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -331,21 +332,22 @@ func (e *Engine) BotSourceStatus(c *BotConfig, targets []string) []BotSourceStat
 
 // BotHomeState is what one link pass found in a home.
 type BotHomeState struct {
-	Home     BotHome
-	Wanted   int      // ak-* skills the selection gives this home
-	Linked   int      // of those, in place and current before the pass
-	Missing  []string // wanted and absent
-	Outdated []string // acp's skill folders the source changed since
-	Stale    []string // acp's skill folders the selection no longer wants
-	Blocked  []string // wanted names held by something acp did not make
-	Kept     []string // unwanted ak-* links into the bot source: not acp's, kept, only noted
-	Leftover []string // acp's skill folders in another runtime's skills folder (<folder>/<name>): only noted
+	Home      BotHome
+	Wanted    int      // ak-* skills the selection gives this home
+	Linked    int      // of those, in place and current before the pass
+	Missing   []string // wanted and absent
+	Outdated  []string // acp's skill folders the source changed since
+	Stale     []string // acp's skill folders the selection no longer wants
+	Unsourced []string // acp's skill folders the selection still wants but the source lacks: kept
+	Blocked   []string // wanted names held by something acp did not make
+	Kept      []string // unwanted ak-* links into the bot source: not acp's, kept, only noted
+	Leftover  []string // acp's skill folders in another runtime's skills folder (<folder>/<name>): only noted
 }
 
 // OK reports a home with nothing to change and nothing in the way. Kept links and leftover skills
 // are only noted and do not count.
 func (s *BotHomeState) OK() bool {
-	return s.Home.Problem == "" && len(s.Missing)+len(s.Outdated)+len(s.Stale)+len(s.Blocked) == 0
+	return s.Home.Problem == "" && len(s.Missing)+len(s.Outdated)+len(s.Stale)+len(s.Unsourced)+len(s.Blocked) == 0
 }
 
 // Object is the state as JSON.
@@ -360,7 +362,13 @@ func (s *BotHomeState) Object() *Object {
 	}
 	return Obj("path", s.Home.Path, "name", s.Home.Name, "agent", s.Home.Agent, "runtime", s.Home.Runtime,
 		"skills_folder", folder, "explicit", s.Home.Explicit, "wanted", s.Wanted, "linked", s.Linked, "missing", nonNil(s.Missing),
-		"outdated", nonNil(s.Outdated), "stale", nonNil(s.Stale), "blocked", nonNil(s.Blocked), "kept", nonNil(s.Kept), "leftover", nonNil(s.Leftover), "problem", problem, "ok", s.OK())
+		"outdated", nonNil(s.Outdated), "stale", nonNil(s.Stale), "unsourced", nonNil(s.Unsourced), "blocked", nonNil(s.Blocked), "kept", nonNil(s.Kept), "leftover", nonNil(s.Leftover), "problem", problem, "ok", s.OK())
+}
+
+// selects reports whether bot-homes.json still wants a skill by name: listed under skills (or
+// skills is "all") and not excluded. It does not look at the source.
+func (c *BotConfig) selects(name string) bool {
+	return !slices.Contains(c.Exclude, name) && (c.All || slices.Contains(c.Skills, name))
 }
 
 // botSkillNames lists the ak-* skills of the source install for a runtime.
@@ -390,8 +398,10 @@ func (e *Engine) inAnyBotSource(c *BotConfig, name string) bool {
 // selection dropped. It never touches anything but acp's skill folders (isBotSkill): a link is never
 // acp's, wherever it points, and a wanted name held by one is reported. With dry it only reports.
 // When this run's refresh of the home's source failed (srcFailed) it touches nothing and the home
-// has a problem; when the source has no skills for the home's runtime it removes nothing: the home
-// keeps the skills it has until a usable source exists.
+// has a problem. Only bot-homes.json removes a skill: one of acp's folders the selection still
+// names (or, with "all", does not exclude) stays even when the source lacks it, since an
+// incomplete or stale source install must not take skills away; it is reported (Unsourced) while
+// the source has skills for the home's runtime.
 func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed bool) *BotHomeState {
 	st := &BotHomeState{Home: h}
 	label := h.Name
@@ -500,8 +510,13 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 			}
 			continue
 		}
-		if len(available) == 0 {
-			// No usable source: what the home has is all it gets, so nothing is stale.
+		if c.selects(name) {
+			if len(available) > 0 {
+				target, _ := TargetOf(h.SourceRuntime())
+				st.Unsourced = append(st.Unsourced, name)
+				log.Issue("%s: %s is selected but the %s source install for %s does not have it; kept "+
+					"(drop it from skills or add it to exclude to remove it)", label, name, c.Kit, target)
+			}
 			continue
 		}
 		st.Stale = append(st.Stale, name)
