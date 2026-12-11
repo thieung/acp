@@ -43,13 +43,27 @@ func readBotMarker(dir, anchor string) (botMarker, bool) {
 		return botMarker{}, false
 	}
 	m := botMarker{Source: o.String("source"), SHA: o.String("skill_md_sha256")}
-	if _, err := hex.DecodeString(m.SHA); err != nil || len(m.SHA) != 64 {
+	if !isSHA256Hex(m.SHA) {
 		return botMarker{}, false
 	}
 	if m.Source == "" || !filepath.IsAbs(m.Source) || !Within(filepath.Clean(m.Source), anchor) {
 		return botMarker{}, false
 	}
 	return m, true
+}
+
+// isSHA256Hex reports whether s is a SHA-256 as acp writes it: 64 lower-case hex digits. Any other
+// spelling, upper case included, never matches the hash acp computes, so it is not acp's marker.
+func isSHA256Hex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // isBotSkill reports whether a home skill entry is acp's: a real folder with acp's marker. A link

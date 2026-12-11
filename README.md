@@ -250,12 +250,26 @@ acp bots remove ~/.orca/bots/scout --apply    # leave one bot out and take acp's
   `<marker source>/<entry name>` (a path that reaches the same place another way is not). A symlink in the skills folder is
   never acp's, wherever it points: a wanted skill held by one is reported as blocked (`rm` the link,
   then `acp bots sync`), and an unwanted `ak-*` link into the bot source is kept and noted (`i` in
-  the `acp bots` table, `kept` in `--json`) without making the home unhealthy. A
+  the `acp bots` table and in the `acp bots sync` output, `kept` in `--json`) without making the
+  home unhealthy. A
   folder without acp's marker, a `SKILL.md` changed by hand or anything else acp did not put in a
   skill folder is reported and left alone, by `bots sync` and `bots remove` alike.
 - When the source did not refresh in a sync (a failed install, a missing pin or an unreadable
   lock), every home that gets skills from it is left as it is and its row has a problem. `acp
   status`, `acp doctor` and `acp scan` report bot homes too.
+- A bot whose agent changed (for example `codex` to `antigravity`, or `antigravity` to `claude`)
+  still has acp's skills in the skills folder of its previous runtime. acp keeps no record of the
+  previous agent, so it looks in the other runtime's skills folder of the home (`skills/` or
+  `.agents/skills/`) and lists acp's marker folders there as `leftover` (for example
+  `.agents/skills/ak-cook`), with an `i` line in the `acp bots` table and in the `acp bots sync`
+  output. It does not remove them: the bot may still read them, through Orca's links or while the
+  new runtime's copy is blocked. A leftover does not change the exit code or health; once nothing
+  uses one, remove it by hand (`rm -r <home>/skills/ak-cook`).
+- `acp bots remove --apply` writes `bot-homes.json` first, then takes acp's skills out of each home
+  that left it. A home it cannot clean (something acp did not make in one of its skill folders) is
+  reported, the other homes are still cleaned and the exit code is 1; once the cause is gone,
+  `acp bots remove <home> --apply` (or `--discover <dir> --apply`) cleans a home that is already
+  out of the registration.
 - Skills that call files under `.claude/hooks/` of the project they run in (`ak-github`,
   `ak-review-pr`, `ak-ship` read `.claude/hooks/lib/*.cjs`) do not find them in a bot home; they
   fall back or fail at that step.

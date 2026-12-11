@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -77,5 +78,35 @@ func TestBotHomesDiscoverAntigravityAndLeaveUnknownAgentsAlone(t *testing.T) {
 	}
 	if got := BotTargets([]BotHome{rev, odd}); len(got) != 1 || got[0] != "codex" {
 		t.Fatalf("an antigravity home needs the codex target, got %v", got)
+	}
+}
+
+// acp writes the SKILL.md digest in lower-case hex. A marker whose digest is spelled any other way,
+// upper case included, is not acp's: the folder is neither refreshed nor removed.
+func TestBotSkillMarkerDigestMustBeLowerCaseHex(t *testing.T) {
+	base := t.TempDir()
+	anchor := filepath.Join(base, "cp/runtime/bot-skills")
+	src := filepath.Join(anchor, "engineer-beta/.claude/skills/ak-plan")
+	os.MkdirAll(src, 0o755)
+	os.WriteFile(filepath.Join(src, "SKILL.md"), []byte("---\nname: ak-plan\n---\n"), 0o644)
+	dest := filepath.Join(base, "home/skills/ak-plan")
+	if err := applyBotSkill(dest, src, planBotSkill(dest, src, anchor)); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(dest, BotSkillMarker)
+	data, _ := os.ReadFile(marker)
+	sha := fileSHA(filepath.Join(src, "SKILL.md"))
+	if !strings.Contains(string(data), sha) || !isBotSkill(dest, anchor) {
+		t.Fatalf("acp's own marker is not lower-case hex or not recognized: %s", data)
+	}
+	os.WriteFile(marker, []byte(strings.Replace(string(data), sha, strings.ToUpper(sha), 1)), 0o644)
+	if _, ok := readBotMarker(dest, anchor); ok || isBotSkill(dest, anchor) {
+		t.Fatal("a marker with an upper-case digest made the folder acp's")
+	}
+	if p := planBotSkill(dest, src, anchor); p.state != "blocked" || p.why != "is a folder acp did not make" {
+		t.Fatalf("plan for a folder with an upper-case digest: %+v", p)
+	}
+	if err := removeBotSkill(dest, anchor, false); err == nil || !Exists(filepath.Join(dest, "SKILL.md")) {
+		t.Fatalf("removeBotSkill took a folder with an upper-case digest: %v", err)
 	}
 }

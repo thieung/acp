@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -148,14 +149,33 @@ func (h BotHome) SkillsDir() string {
 	return "skills"
 }
 
+// otherSkillsDirs are the skills folders acp writes for the other runtimes, relative to the home.
+// acp keeps no record of a home's previous runtime, so these are where a bot whose agent changed
+// may still have acp's skills.
+func (h BotHome) otherSkillsDirs() []string {
+	seen := map[string]bool{h.SkillsDir(): true}
+	var out []string
+	for _, rt := range BotAgents {
+		if d := (BotHome{Runtime: rt}).SkillsDir(); !seen[d] {
+			seen[d] = true
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // Folder is where acp puts the home's skills.
 func (h BotHome) Folder() string { return filepath.Join(h.Path, h.SkillsDir()) }
 
 // folderProblem says why acp must not write the home's skills folder: a symlink or a file on the
 // way from the home to it.
-func (h BotHome) folderProblem() string {
+func (h BotHome) folderProblem() string { return h.pathProblem(h.SkillsDir()) }
+
+// pathProblem says why acp must not write dir (relative to the home): a symlink or a file on the
+// way from the home to it.
+func (h BotHome) pathProblem(dir string) string {
 	p := h.Path
-	for _, part := range strings.Split(filepath.ToSlash(h.SkillsDir()), "/") {
+	for _, part := range strings.Split(filepath.ToSlash(dir), "/") {
 		p = filepath.Join(p, part)
 		rel := filepath.ToSlash(strings.TrimPrefix(p, h.Path+string(filepath.Separator)))
 		switch {
@@ -319,9 +339,11 @@ type BotHomeState struct {
 	Stale    []string // acp's skill folders the selection no longer wants
 	Blocked  []string // wanted names held by something acp did not make
 	Kept     []string // unwanted ak-* links into the bot source: not acp's, kept, only noted
+	Leftover []string // acp's skill folders in another runtime's skills folder (<folder>/<name>): only noted
 }
 
-// OK reports a home with nothing to change and nothing in the way.
+// OK reports a home with nothing to change and nothing in the way. Kept links and leftover skills
+// are only noted and do not count.
 func (s *BotHomeState) OK() bool {
 	return s.Home.Problem == "" && len(s.Missing)+len(s.Outdated)+len(s.Stale)+len(s.Blocked) == 0
 }
@@ -338,7 +360,7 @@ func (s *BotHomeState) Object() *Object {
 	}
 	return Obj("path", s.Home.Path, "name", s.Home.Name, "agent", s.Home.Agent, "runtime", s.Home.Runtime,
 		"skills_folder", folder, "explicit", s.Home.Explicit, "wanted", s.Wanted, "linked", s.Linked, "missing", nonNil(s.Missing),
-		"outdated", nonNil(s.Outdated), "stale", nonNil(s.Stale), "blocked", nonNil(s.Blocked), "kept", nonNil(s.Kept), "problem", problem, "ok", s.OK())
+		"outdated", nonNil(s.Outdated), "stale", nonNil(s.Stale), "blocked", nonNil(s.Blocked), "kept", nonNil(s.Kept), "leftover", nonNil(s.Leftover), "problem", problem, "ok", s.OK())
 }
 
 // botSkillNames lists the ak-* skills of the source install for a runtime.
@@ -472,7 +494,7 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 			continue
 		}
 		if !isBotSkill(p, anchor) {
-			if t, ok := LinkTarget(p); ok && strings.HasPrefix(name, "ak-") && Within(t, anchor) {
+			if t, ok := rawLinkTarget(p); ok && strings.HasPrefix(name, "ak-") && Within(resolveAll(t), resolveAll(anchor)) {
 				st.Kept = append(st.Kept, name)
 				log.Ok("%s is a link into the bot source that acp did not make; kept (rm it if unwanted)", p)
 			}
@@ -489,30 +511,103 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 			log.Issue("cannot remove %s: %v", p, err)
 		}
 	}
+	e.notePreviousRuntimeSkills(st, log)
 	return st
+}
+
+// notePreviousRuntimeSkills lists, under Leftover as <folder>/<name> relative to the home, acp's
+// skill folders (isBotSkill: real folders with acp's marker) in the skills folders of the other
+// runtimes, where a bot whose agent changed (codex to antigravity, or claude to antigravity and
+// back) still has them. It only reports: the running agent, or Orca's links, may still read them,
+// and acp cannot tell whether the new runtime's copy works yet, so they stay until removed by hand.
+func (e *Engine) notePreviousRuntimeSkills(st *BotHomeState, log *Log) {
+	h, anchor := st.Home, e.Root.BotSkills()
+	for _, rel := range h.otherSkillsDirs() {
+		dir := filepath.Join(h.Path, rel)
+		if h.pathProblem(rel) != "" || !isRealDir(dir) {
+			continue
+		}
+		for _, name := range sortedNames(dir) {
+			if !isBotSkill(filepath.Join(dir, name), anchor) {
+				continue
+			}
+			entry := filepath.ToSlash(filepath.Join(rel, name))
+			st.Leftover = append(st.Leftover, entry)
+			log.Ok("%s: %s is acp's skill from the bot's previous agent; kept (remove it by hand once nothing uses it)", h.Name, entry)
+		}
+	}
+}
+
+// rawLinkTarget is a symlink's target as os.Readlink gives it, put after the link's folder when it
+// is relative, and not cleaned: "a/link/../b" must go through link before "..", as the system does.
+func rawLinkTarget(link string) (string, bool) {
+	dest, err := os.Readlink(link)
+	if err != nil {
+		return "", false
+	}
+	if !filepath.IsAbs(dest) {
+		dest = filepath.Dir(link) + string(filepath.Separator) + dest
+	}
+	return dest, true
+}
+
+// resolveAll resolves every link on the way to p, so two spellings of one place (/tmp and
+// /private/tmp, or a linked ACP_ROOT) compare equal. p is not cleaned first: a ".." after a link
+// goes up from where the link points, as the system resolves it. For a path that does not exist,
+// such as the target of a dangling link, it resolves the longest leading part that exists and
+// joins the rest as written.
+func resolveAll(p string) string {
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		return real
+	}
+	sep := string(filepath.Separator)
+	parts := strings.Split(p, sep)
+	for i := len(parts) - 1; i > 0; i-- {
+		head := strings.Join(parts[:i], sep)
+		if head == "" {
+			head = sep
+		}
+		if real, err := filepath.EvalSymlinks(head); err == nil {
+			return filepath.Join(append([]string{real}, parts[i:]...)...)
+		}
+	}
+	return filepath.Clean(p)
 }
 
 // UnlinkBotHome removes every skill folder acp made in a home's skills folder (see isBotSkill) and
 // the folder itself when that leaves it empty. It returns the removed names; a skill that holds
-// something acp did not make stays and is an error.
+// something acp did not make stays and is an error, and the other skills are still removed.
 func UnlinkBotHome(root *Root, h BotHome, dry bool) ([]string, error) {
 	folder := h.Folder()
 	if h.folderProblem() != "" || !isRealDir(folder) {
 		return nil, nil
 	}
 	var removed []string
+	var errs []error
 	for _, name := range sortedNames(folder) {
 		p := filepath.Join(folder, name)
 		if !isBotSkill(p, root.BotSkills()) {
 			continue
 		}
 		if err := removeBotSkill(p, root.BotSkills(), dry); err != nil {
-			return removed, err
+			errs = append(errs, err)
+			continue
 		}
 		removed = append(removed, name)
 	}
+	if len(errs) > 0 {
+		return removed, errors.Join(errs...)
+	}
 	if !dry && len(removed) > 0 {
-		os.Remove(folder) // only succeeds when empty; anything else inside stays
+		// The skills folder, then the folders on the way to it (.agents for .agents/skills), each
+		// only when empty and never through a symlink: anything else inside stays, and so does
+		// the folder.
+		for rel := h.SkillsDir(); rel != "." && rel != string(filepath.Separator); rel = filepath.Dir(rel) {
+			p := filepath.Join(h.Path, rel)
+			if lstatIsLink(p) || !isRealDir(p) || os.Remove(p) != nil {
+				break
+			}
+		}
 	}
 	return removed, nil
 }

@@ -709,7 +709,7 @@ func TestBotsKeepALinkIntoTheBotSourceWhetherItsNameIsExcludedOrWanted(t *testin
 		data["bot_homes"].(map[string]any)["healthy"] != true {
 		t.Fatalf("bots --json with a kept link: %v", h)
 	}
-	keys := "[agent blocked explicit kept linked missing name ok outdated path problem runtime skills_folder stale wanted]"
+	keys := "[agent blocked explicit kept leftover linked missing name ok outdated path problem runtime skills_folder stale wanted]"
 	for _, name := range []string{"scout", "verifier"} {
 		var got []string
 		for k := range botHomeJSON(t, data, name) {
@@ -939,4 +939,385 @@ func TestBotsNoteAKeptLinkWhileTheSourceIsMissing(t *testing.T) {
 		t.Fatalf("bots --json: %v", h)
 	}
 	sameTree(t, before, home)
+}
+
+// The kept note compares the link's target and the bot source in their resolved form: with
+// ACP_ROOT given through an alias (as /tmp is for /private/tmp), an excluded link written through
+// that alias, even a dangling one, is still listed as kept. The note is informational only.
+func TestBotsNoteAKeptLinkThroughAnAliasedRoot(t *testing.T) {
+	f := testkit.New(t)
+	scout, _, _ := botHomes(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	alias := filepath.Join(f.Base, "cp-alias")
+	f.Symlink(f.CP, alias)
+	t.Setenv("ACP_ROOT", alias)
+	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"],
+  "agentkit": {"kit": "engineer", "channel": "beta", "skills": "all", "exclude": ["ak-cook"]}}`)
+	mustOK(t, acp(t, f, "", "bots", "sync", "--offline")) // takes acp's ak-cook out of both homes
+	viaAlias := filepath.Join(alias, "runtime/bot-skills/engineer-beta/.claude/skills")
+	cook, gone := filepath.Join(scout, "skills/ak-cook"), filepath.Join(scout, "skills/ak-gone")
+	f.Symlink(filepath.Join(viaAlias, "ak-cook"), cook)
+	f.Symlink(filepath.Join(viaAlias, "ak-gone"), gone)
+	before := testkit.Fingerprint(filepath.Join(scout, "skills"))
+
+	code, data := acpJSON(t, f, "bots")
+	h := botHomeJSON(t, data, "scout")
+	if code != 0 || fmt.Sprint(h["kept"]) != "[ak-cook ak-gone]" || fmt.Sprint(h["stale"]) != "[]" || h["ok"] != true ||
+		data["bot_homes"].(map[string]any)["healthy"] != true {
+		t.Fatalf("bots --json through an aliased root: %v\n%v", h, data["bot_homes"])
+	}
+	mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	sameTree(t, before, filepath.Join(scout, "skills"))
+}
+
+// The kept note follows a link's target as the system does, from the raw os.Readlink string: a
+// target that goes through a link and then ".." ends where that link points, not where the path
+// reads. A link that only reads as inside the bot source is not listed (and still not touched).
+func TestBotsDoNotNoteALinkThatOnlyReadsAsInsideTheBotSource(t *testing.T) {
+	f := testkit.New(t)
+	scout, _, _ := botHomes(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	csrc := filepath.Join(botSource(f), ".claude/skills")
+	outside := filepath.Join(f.Base, "outside")
+	f.Write(filepath.Join(outside, "ak-out/SKILL.md"), "---\nname: ak-out\n---\n")
+	os.MkdirAll(filepath.Join(outside, "deep"), 0o755)
+	f.Symlink(filepath.Join(outside, "deep"), filepath.Join(csrc, "hop"))
+	out := filepath.Join(scout, "skills/ak-out")
+	if err := os.Symlink(csrc+"/hop/../ak-out", out); err != nil { // reads as <source>/ak-out
+		t.Fatal(err)
+	}
+	if f.Read(filepath.Join(out, "SKILL.md")) != f.Read(filepath.Join(outside, "ak-out/SKILL.md")) {
+		t.Fatal("the link must reach the folder outside the bot source")
+	}
+	before := testkit.Fingerprint(out)
+	code, data := acpJSON(t, f, "bots")
+	if h := botHomeJSON(t, data, "scout"); code != 0 || fmt.Sprint(h["kept"]) != "[]" || h["ok"] != true {
+		t.Fatalf("a link out of the bot source was noted as kept: %v", h)
+	}
+	r := mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	if strings.Contains(r.stdout, "ak-out is a link into the bot source") {
+		t.Fatalf("sync noted a link out of the bot source:\n%s", r.stdout)
+	}
+	sameTree(t, before, out)
+}
+
+// bots remove --apply writes bot-homes.json first, then cleans each dropped home; a home whose
+// cleanup fails is reported, the other homes are still cleaned and the exit code is not zero.
+// Re-running remove for a home already out of the registration (by name or by its --discover
+// folder) finishes its cleanup once the cause is gone.
+func TestBotsRemoveWritesTheConfigFirstAndCleansEveryHomeItCan(t *testing.T) {
+	f := testkit.New(t)
+	scout, verifier, _ := botHomes(t, f)
+	home, _ := antigravityHome(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	// A healthy home after the failing ones: writer (codex).
+	writer := filepath.Join(f.Home, ".orca/bots/writer")
+	f.Write(filepath.Join(writer, "bot.json"), `{"name": "writer", "agent": "codex"}`)
+	mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	if !f.IsDir(filepath.Join(writer, "skills/ak-cook")) {
+		t.Fatal("writer was not synced")
+	}
+	// Homes are cleaned in discover order: reviewer, scout, verifier, writer. scout and verifier
+	// each have a file in acp's folder that acp did not make.
+	smine, vmine := filepath.Join(scout, "skills/ak-cook/mine.md"), filepath.Join(verifier, "skills/ak-cook/mine.md")
+	f.Write(smine, "mine")
+	f.Write(vmine, "mine")
+
+	code, data := acpJSON(t, f, "bots", "remove", "--discover", "~/.orca/bots", "--apply")
+	cfg := readMap(t, filepath.Join(f.CP, "bot-homes.json"))
+	if code == 0 || fmt.Sprint(cfg["discover"]) != "[]" || !strings.Contains(fmt.Sprint(data["error"]), "has mine.md, which acp did not make; left alone") ||
+		fmt.Sprint(data["unlinked"]) != "["+filepath.Join(home, ".agents/skills/ak-cook")+" "+filepath.Join(writer, "skills/ak-cook")+"]" {
+		t.Fatalf("remove with a failing home: %d %v\nconfig %v", code, data, cfg)
+	}
+	if f.Exists(filepath.Join(home, ".agents/skills/ak-cook")) || f.Exists(filepath.Join(writer, "skills/ak-cook")) || !f.Exists(smine) || !f.Exists(vmine) {
+		t.Fatal("a healthy home before or after the failing ones was not cleaned, or a failing home lost the user's file")
+	}
+
+	// By name: scout is out of the registration, and remove still finishes it.
+	os.Remove(smine)
+	r := mustOK(t, acp(t, f, "", "bots", "remove", scout, "--apply"))
+	if !strings.Contains(r.stdout, "already says so") || f.Exists(filepath.Join(scout, "skills/ak-cook")) {
+		t.Fatalf("re-run by name:\n%s", r.stdout)
+	}
+	// By --discover folder: verifier too.
+	os.Remove(vmine)
+	r = mustOK(t, acp(t, f, "", "bots", "remove", "--discover", "~/.orca/bots"))
+	if !strings.Contains(r.stdout, "remove acp's links (1)") || !f.IsDir(filepath.Join(verifier, "skills/ak-cook")) {
+		t.Fatalf("re-run preview:\n%s", r.stdout)
+	}
+	mustOK(t, acp(t, f, "", "bots", "remove", "--discover", "~/.orca/bots", "--apply"))
+	if f.Exists(filepath.Join(verifier, "skills/ak-cook")) {
+		t.Fatal("re-run by --discover did not clean verifier")
+	}
+	if got := readMap(t, filepath.Join(f.CP, "bot-homes.json")); fmt.Sprint(got) != fmt.Sprint(cfg) {
+		t.Fatalf("a re-run changed bot-homes.json: %v -> %v", cfg, got)
+	}
+}
+
+// A home named through an alias of a registered home is still registered: remove neither cleans it
+// nor counts it as dropped.
+func TestBotsRemoveLeavesARegisteredHomeNamedThroughAnAliasAlone(t *testing.T) {
+	f := testkit.New(t)
+	scout, _, _ := botHomes(t, f)
+	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "homes": ["`+scout+`"]}`)
+	mustOK(t, acp(t, f, "", "bots", "sync"))
+	alias := filepath.Join(f.Base, "scout-alias")
+	f.Symlink(scout, alias)
+	before := testkit.Fingerprint(filepath.Join(scout, "skills"), filepath.Join(f.CP, "bot-homes.json"))
+	code, data := acpJSON(t, f, "bots", "remove", alias, "--apply")
+	if u := fmt.Sprint(data["unlinked"]); code != 0 || (u != "[]" && u != "<nil>") {
+		t.Fatalf("remove through an alias: %d %v", code, data)
+	}
+	sameTree(t, before, filepath.Join(scout, "skills"), filepath.Join(f.CP, "bot-homes.json"))
+}
+
+// A bot whose agent changed keeps acp's skills in the skills folder of its previous runtime. acp
+// only reports them (leftover in --json, an i line in the bots table and in bots sync) and never
+// removes them: they do not change ok, healthy or the exit code. Orca's links, the user's folders
+// and symlinks there stay too.
+func TestBotsSyncReportsAcpSkillsLeftByThePreviousAgent(t *testing.T) {
+	f := testkit.New(t)
+	botHomes(t, f)
+	home, orcaSkill := antigravityHome(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	agents, skills := filepath.Join(home, ".agents/skills"), filepath.Join(home, "skills")
+	xsrc, csrc := filepath.Join(botSource(f), ".agents/skills"), filepath.Join(botSource(f), ".claude/skills")
+	botSkill(t, f, filepath.Join(agents, "ak-cook"), filepath.Join(xsrc, "ak-cook"))
+	mine := filepath.Join(agents, "my-skill")
+	f.Write(filepath.Join(mine, "SKILL.md"), "mine")
+	link := filepath.Join(agents, "ak-link")
+	f.Symlink(filepath.Join(xsrc, "ak-cook"), link)
+	left := filepath.Join(agents, "ak-cook")
+	before := testkit.Fingerprint(orcaSkill, mine, link, left)
+	agent := func(name string) {
+		f.Write(filepath.Join(home, "bot.json"), `{"name": "reviewer", "agent": "`+name+`"}`)
+	}
+	note := "i reviewer: .agents/skills/ has 1 acp skill(s) from the bot's previous agent (ak-cook); acp keeps them: once nothing uses them, rm -r each from " + agents
+
+	// antigravity -> codex
+	agent("codex")
+	code, data := acpJSON(t, f, "bots")
+	if h := botHomeJSON(t, data, "reviewer"); code != 0 || fmt.Sprint(h["leftover"]) != "[.agents/skills/ak-cook]" || fmt.Sprint(h["stale"]) != "[]" {
+		t.Fatalf("status after the switch to codex: %v", h)
+	}
+	r := mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	if !strings.Contains(r.stdout, note) || strings.Contains(r.stdout, "- reviewer: .agents") {
+		t.Fatalf("codex: want the leftover noted and nothing removed:\n%s", r.stdout)
+	}
+	botSkill(t, f, filepath.Join(skills, "ak-cook"), filepath.Join(xsrc, "ak-cook"))
+	sameTree(t, before, orcaSkill, mine, link, left)
+	code, data = acpJSON(t, f, "bots")
+	h := botHomeJSON(t, data, "reviewer")
+	if code != 0 || h["ok"] != true || data["bot_homes"].(map[string]any)["healthy"] != true || fmt.Sprint(h["leftover"]) != "[.agents/skills/ak-cook]" {
+		t.Fatalf("a leftover must not make the home unhealthy: %v", h)
+	}
+	r = mustOK(t, acp(t, f, "", "bots"))
+	if !strings.Contains(r.stdout, "i .agents/skills/ has 1 acp skill(s) from the bot's previous agent (ak-cook)") || strings.Contains(r.stdout, "fix: acp bots sync") {
+		t.Fatalf("bots table with a leftover:\n%s", r.stdout)
+	}
+
+	// codex -> claude: the same folder, refreshed in place from the Claude Code copy.
+	agent("claude")
+	mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	botSkill(t, f, filepath.Join(skills, "ak-cook"), filepath.Join(csrc, "ak-cook"))
+
+	// claude -> antigravity: .agents/skills/ak-cook is wanted again and current; skills/ak-cook is
+	// now the leftover, and it stays.
+	agent("antigravity")
+	r = mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	if !strings.Contains(r.stdout, "i reviewer: skills/ has 1 acp skill(s) from the bot's previous agent (ak-cook)") || !f.IsDir(filepath.Join(skills, "ak-cook")) {
+		t.Fatalf("antigravity: acp's skill in skills/ must stay and be noted:\n%s", r.stdout)
+	}
+	botSkill(t, f, filepath.Join(agents, "ak-cook"), filepath.Join(xsrc, "ak-cook"))
+	botSkill(t, f, filepath.Join(skills, "ak-cook"), filepath.Join(csrc, "ak-cook"))
+	code, data = acpJSON(t, f, "bots")
+	if h := botHomeJSON(t, data, "reviewer"); code != 0 || h["ok"] != true || fmt.Sprint(h["stale"]) != "[]" || fmt.Sprint(h["leftover"]) != "[skills/ak-cook]" {
+		t.Fatalf("status after the switches: %v", h)
+	}
+}
+
+// When the new runtime's skill is blocked (here by Orca's link to the previous runtime's copy, as
+// Orca makes for a bot that was a claude bot), the previous runtime's copy is what the bot still
+// reads. acp reports both and removes neither.
+func TestBotsKeepThePreviousAgentsSkillWhileTheNewOneIsBlocked(t *testing.T) {
+	f := testkit.New(t)
+	scout, _, _ := botHomes(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	old := filepath.Join(scout, "skills/ak-cook")
+	botSkill(t, f, old, filepath.Join(botSource(f), ".claude/skills/ak-cook"))
+	f.Write(filepath.Join(scout, "bot.json"), `{"name": "scout", "agent": "antigravity"}`)
+	orca := filepath.Join(scout, ".agents/skills/ak-cook")
+	f.Symlink(old, orca)
+	before := testkit.Fingerprint(old, orca)
+
+	r := acp(t, f, "", "bots", "sync")
+	if r.code != 1 || !strings.Contains(r.stdout, orca+" is a link acp did not make (to get acp's copy: rm "+orca) {
+		t.Fatalf("sync with the new runtime's skill blocked: %d\n%s", r.code, r.stdout)
+	}
+	sameTree(t, before, old, orca)
+	if f.Read(filepath.Join(orca, "SKILL.md")) != f.Read(filepath.Join(botSource(f), ".claude/skills/ak-cook/SKILL.md")) {
+		t.Fatal("the bot can no longer read ak-cook through its runtime's link")
+	}
+	code, data := acpJSON(t, f, "bots")
+	if h := botHomeJSON(t, data, "scout"); code != 0 || fmt.Sprint(h["blocked"]) != "[ak-cook]" || fmt.Sprint(h["leftover"]) != "[skills/ak-cook]" || fmt.Sprint(h["stale"]) != "[]" {
+		t.Fatalf("status: %v", h)
+	}
+}
+
+// With an --offline source not at the pin, or no usable source for the new runtime, the skills the
+// previous runtime left stay: acp only reports them.
+func TestBotsKeepThePreviousAgentsSkillsWhileTheSourceIsUnusable(t *testing.T) {
+	f := testkit.New(t)
+	scout, _, _ := botHomes(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	cook := filepath.Join(scout, "skills/ak-cook")
+	f.Write(filepath.Join(scout, "bot.json"), `{"name": "scout", "agent": "antigravity"}`)
+	manifest := filepath.Join(botSource(f), ".agentkit/adapters/codex/engineer/.agentkit/install-manifest.json")
+	f.Write(manifest, strings.Replace(f.Read(manifest), "3.0.0-beta.36", "3.0.0-beta.35", 1))
+	before := testkit.Fingerprint(cook)
+	r := acp(t, f, "", "bots", "sync", "--offline")
+	if r.code != 0 || strings.Contains(r.stdout, "- scout: skills/ak-cook") {
+		t.Fatalf("offline sync on a source not at the pin:\n%s", r.stdout)
+	}
+	sameTree(t, before, cook)
+	os.RemoveAll(filepath.Join(botSource(f), ".agents/skills"))
+	os.RemoveAll(filepath.Join(scout, ".agents"))
+	r = acp(t, f, "", "bots", "sync", "--offline")
+	if r.code != 1 || strings.Contains(r.stdout, "- scout: skills/ak-cook") {
+		t.Fatalf("offline sync with no codex source:\n%s", r.stdout)
+	}
+	sameTree(t, before, cook)
+}
+
+// bots remove --apply takes an emptied .agents/skills out of an antigravity home and then .agents,
+// each only when nothing else is in it.
+func TestBotsRemoveTakesAnEmptiedAgentsFolderOutOfAnAntigravityHome(t *testing.T) {
+	f := testkit.New(t)
+	home, orcaSkill := antigravityHome(t, f)
+	os.Remove(orcaSkill)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	if !f.IsDir(filepath.Join(home, ".agents/skills/ak-cook")) {
+		t.Fatal("add --apply did not sync")
+	}
+	mustOK(t, acp(t, f, "", "bots", "remove", home, "--apply"))
+	if f.Exists(filepath.Join(home, ".agents")) || !f.Exists(filepath.Join(home, "bot.json")) {
+		t.Fatal("remove left an empty .agents (or took more than that)")
+	}
+
+	// Something else in .agents keeps it; only the emptied skills folder goes.
+	mustOK(t, acp(t, f, "", "bots", "add", home, "--apply"))
+	cfg := filepath.Join(home, ".agents/config.json")
+	f.Write(cfg, "{}")
+	mustOK(t, acp(t, f, "", "bots", "remove", home, "--apply"))
+	if f.Exists(filepath.Join(home, ".agents/skills")) || f.Read(cfg) != "{}" {
+		t.Fatal("remove must take out the emptied .agents/skills and keep .agents with the user's file")
+	}
+}
+
+// scanFindings is `acp scan --module hooks --json`, by code, then subject.
+func scanFindings(t *testing.T, f *testkit.Fixture) map[string]map[string]map[string]any {
+	t.Helper()
+	_, scan := acpJSON(t, f, "scan", "--module", "hooks")
+	out := map[string]map[string]map[string]any{}
+	for _, it := range scan["findings"].([]any) {
+		fd := it.(map[string]any)
+		code := fd["code"].(string)
+		if out[code] == nil {
+			out[code] = map[string]map[string]any{}
+		}
+		out[code][fmt.Sprint(fd["subject"])] = fd
+	}
+	return out
+}
+
+// acp doctor and acp scan read an antigravity home through the same dry sync as acp bots: the codex
+// source it needs, its drift in .agents/skills, a wanted name held by a link and a symlinked
+// .agents.
+func TestBotsDoctorAndScanReportAnAntigravityHome(t *testing.T) {
+	f := testkit.New(t)
+	home, orcaSkill := antigravityHome(t, f)
+	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"]}`)
+	folder := filepath.Join(home, ".agents/skills")
+
+	r := acp(t, f, "", "doctor")
+	if r.code != 1 || !strings.Contains(r.stdout, "reviewer  antigravity  0/0") || !strings.Contains(r.stdout, "fix: acp bots sync") {
+		t.Fatalf("doctor before a sync:\n%s", r.stdout)
+	}
+	if fd := scanFindings(t, f)["bot_source_outdated"]["bot-skills codex"]; fd == nil || fd["fix"].(map[string]any)["command"] != "acp bots sync" {
+		t.Fatalf("scan before a sync: %v", scanFindings(t, f))
+	}
+	if f.Exists(filepath.Join(folder, "ak-cook")) || f.Exists(botSource(f)) {
+		t.Fatal("doctor or scan wrote something")
+	}
+
+	mustOK(t, acp(t, f, "", "sync", "--all"))
+	if r := acp(t, f, "", "doctor"); r.code != 0 || !strings.Contains(r.stdout, "reviewer  antigravity  1/1") {
+		t.Fatalf("doctor after sync --all:\n%s", r.stdout)
+	}
+	if fs := scanFindings(t, f); len(fs["bot_links_drift"])+len(fs["bot_source_outdated"])+len(fs["bot_link_blocked"])+len(fs["bot_home_invalid"]) > 0 {
+		t.Fatalf("scan after sync --all: %v", fs)
+	}
+
+	// Missing, then held by a link.
+	cook := filepath.Join(folder, "ak-cook")
+	os.RemoveAll(cook)
+	if r := acp(t, f, "", "doctor"); r.code != 1 || !strings.Contains(r.stdout, "+ add ak-cook") {
+		t.Fatalf("doctor with a missing skill:\n%s", r.stdout)
+	}
+	if fd := scanFindings(t, f)["bot_links_drift"][home]; fd == nil || fd["params"].(map[string]any)["missing"] != "1" {
+		t.Fatalf("scan with a missing skill: %v", scanFindings(t, f))
+	}
+	f.Symlink(filepath.Join(botSource(f), ".agents/skills/ak-cook"), cook)
+	if r := acp(t, f, "", "doctor"); r.code != 1 || !strings.Contains(r.stdout, "! .agents/skills/ak-cook holds something acp did not make; left alone") {
+		t.Fatalf("doctor with a blocked skill:\n%s", r.stdout)
+	}
+	if fd := scanFindings(t, f)["bot_link_blocked"][cook]; fd == nil || fd["params"].(map[string]any)["path"] != cook {
+		t.Fatalf("scan with a blocked skill: %v", scanFindings(t, f))
+	}
+
+	// A symlinked .agents makes the home unusable.
+	os.Remove(orcaSkill)
+	os.RemoveAll(filepath.Join(home, ".agents"))
+	shared := filepath.Join(f.Base, "shared-agents")
+	os.MkdirAll(shared, 0o755)
+	f.Symlink(shared, filepath.Join(home, ".agents"))
+	if r := acp(t, f, "", "doctor"); r.code != 1 || !strings.Contains(r.stdout, "! .agents is a symlink; acp does not write through it") {
+		t.Fatalf("doctor with a symlinked .agents:\n%s", r.stdout)
+	}
+	if fd := scanFindings(t, f)["bot_home_invalid"][home]; fd == nil || fd["params"].(map[string]any)["problem"] != ".agents is a symlink; acp does not write through it" {
+		t.Fatalf("scan with a symlinked .agents: %v", scanFindings(t, f))
+	}
+	if entries, _ := os.ReadDir(shared); len(entries) != 0 {
+		t.Fatal("doctor or scan wrote through the symlinked .agents")
+	}
+}
+
+// bots sync prints one info line per kept link in its text output, without changing the exit code
+// or health.
+func TestBotsSyncPrintsAKeptLink(t *testing.T) {
+	f := testkit.New(t)
+	scout, _, _ := botHomes(t, f)
+	home, _ := antigravityHome(t, f)
+	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
+	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"],
+  "agentkit": {"kit": "engineer", "channel": "beta", "skills": "all", "exclude": ["ak-cook"]}}`)
+	mustOK(t, acp(t, f, "", "bots", "sync", "--offline"))
+	scook, rcook := filepath.Join(scout, "skills/ak-cook"), filepath.Join(home, ".agents/skills/ak-cook")
+	f.Symlink(filepath.Join(botSource(f), ".claude/skills/ak-cook"), scook)
+	f.Symlink(filepath.Join(botSource(f), ".agents/skills/ak-cook"), rcook)
+
+	for _, args := range [][]string{{"bots", "sync", "--offline"}, {"bots", "sync"}, {"bots", "sync", "--dry-run"}} {
+		r := mustOK(t, acp(t, f, "", args...))
+		for _, p := range []string{scook, rcook} {
+			line := "i " + p + " is a link into the bot source that acp did not make; kept (rm it if unwanted)"
+			if strings.Count(r.stdout, line) != 1 {
+				t.Fatalf("%v: want one line %q:\n%s", args, line, r.stdout)
+			}
+		}
+	}
+	code, data := acpJSON(t, f, "bots", "sync", "--offline")
+	if bh := data["bot_homes"].(map[string]any); code != 0 || bh["healthy"] != true ||
+		!strings.Contains(fmt.Sprint(data["text"]), "i "+scook+" is a link into the bot source") {
+		t.Fatalf("sync --json with kept links: %d %v", code, data)
+	}
 }
