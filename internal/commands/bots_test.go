@@ -1390,14 +1390,21 @@ func indexAtOldLocation(f *testkit.Fixture, src string) {
 func TestBotsKeepASelectedSkillTheSourceLacks(t *testing.T) {
 	const problem = "verifier: ak-cook is selected but the engineer source install for codex does not have it; kept (drop it from skills or add it to exclude to remove it)"
 	states := []struct {
-		name  string
-		setup func(f *testkit.Fixture, src string)
+		name      string
+		unsourced string
+		setup     func(f *testkit.Fixture, src string)
 	}{
-		{"at the pin with an index at an old location", func(f *testkit.Fixture, src string) {
+		{"at the pin with an index at an old location", "[ak-cook]", func(f *testkit.Fixture, src string) {
 			os.RemoveAll(filepath.Join(src, ".agents/skills/ak-cook"))
 			indexAtOldLocation(f, src)
 		}},
-		{"at another version that lost the skill", func(f *testkit.Fixture, src string) {
+		// The codex install lists its files at an old location and has no skills left: every
+		// selected skill is reported, not only the source problem.
+		{"at the pin with an index at an old location and no skills left", "[ak-cook ak-plan]", func(f *testkit.Fixture, src string) {
+			os.RemoveAll(filepath.Join(src, ".agents/skills"))
+			indexAtOldLocation(f, src)
+		}},
+		{"at another version that lost the skill", "[ak-cook]", func(f *testkit.Fixture, src string) {
 			os.RemoveAll(filepath.Join(src, ".agents/skills/ak-cook"))
 			manifest := filepath.Join(src, ".agentkit/adapters/codex/engineer/.agentkit/install-manifest.json")
 			f.Write(manifest, strings.Replace(f.Read(manifest), "3.0.0-beta.36", "3.0.0-beta.35", 1))
@@ -1409,12 +1416,12 @@ func TestBotsKeepASelectedSkillTheSourceLacks(t *testing.T) {
 			t.Run(state.name+"/"+strings.Join(args, " "), func(t *testing.T) {
 				f, _, verifier, src := selectedSkillFixture(t)
 				state.setup(f, src)
-				cook := filepath.Join(verifier, "skills/ak-cook")
-				before := testkit.Fingerprint(cook)
+				skills := filepath.Join(verifier, "skills")
+				before := testkit.Fingerprint(skills)
 				calls := f.Read(filepath.Join(src, ".ak-calls"))
 
 				r := acp(t, f, "", args...)
-				sameTree(t, before, cook)
+				sameTree(t, before, skills)
 				native := len(args) == 2 && args[1] == "sync"
 				if native && state.name == "at another version that lost the skill" {
 					// The native sync refreshes the source to the pin, which brings ak-cook back:
@@ -1425,7 +1432,7 @@ func TestBotsKeepASelectedSkillTheSourceLacks(t *testing.T) {
 					}
 					return
 				}
-				if strings.Contains(r.stdout, "- verifier: ak-cook") || strings.Contains(r.stdout, "remove acp's ak-cook") {
+				if strings.Contains(r.stdout, "- verifier: ak-") || strings.Contains(r.stdout, "remove acp's ak-") {
 					t.Fatalf("%v plans to remove a selected skill:\n%s", args, r.stdout)
 				}
 				wantCode, wantLine := 1, problem
@@ -1438,19 +1445,22 @@ func TestBotsKeepASelectedSkillTheSourceLacks(t *testing.T) {
 						wantLine = "! ak-cook is selected but the engineer source does not have it; kept"
 					}
 				}
-				if r.code != wantCode || !strings.Contains(r.stdout, wantLine) {
-					t.Fatalf("%v: exit %d, want %d and %q:\n%s", args, r.code, wantCode, wantLine, r.stdout)
+				for _, name := range strings.Fields(strings.Trim(state.unsourced, "[]")) {
+					line := strings.Replace(wantLine, "ak-cook", name, 1)
+					if r.code != wantCode || !strings.Contains(r.stdout, line) {
+						t.Fatalf("%v: exit %d, want %d and %q:\n%s", args, r.code, wantCode, line, r.stdout)
+					}
 				}
 				if args[0] == "bots" {
 					code, data := acpJSON(t, f, args...)
 					h := botHomeJSON(t, data, "verifier")
-					if code != wantCode || fmt.Sprint(h["stale"]) != "[]" || h["ok"] != false || fmt.Sprint(h["unsourced"]) != "[ak-cook]" ||
+					if code != wantCode || fmt.Sprint(h["stale"]) != "[]" || h["ok"] != false || fmt.Sprint(h["unsourced"]) != state.unsourced ||
 						data["bot_homes"].(map[string]any)["healthy"] != false {
 						t.Fatalf("%v --json: exit %d, %v", args, code, h)
 					}
-					sameTree(t, before, cook)
+					sameTree(t, before, skills)
 				}
-				if state.name == "at the pin with an index at an old location" && f.Read(filepath.Join(src, ".ak-calls")) != calls {
+				if strings.HasPrefix(state.name, "at the pin") && f.Read(filepath.Join(src, ".ak-calls")) != calls {
 					t.Fatal("the fixture's source was refreshed; it must look complete at the pin")
 				}
 			})
@@ -1483,8 +1493,67 @@ func TestBotsRemoveASkillWhenTheSelectionDropsItWhateverTheSource(t *testing.T) 
 			if f.Exists(filepath.Join(scout, "skills/ak-cook")) || f.Exists(filepath.Join(verifier, "skills/ak-cook")) {
 				t.Fatalf("%v kept a dropped skill:\n%s", mode, r.stdout)
 			}
-			// ak-plan is still selected: the codex source has no skills, so it stays as it was.
+			// ak-plan is still selected: the codex source has no skills, so it stays as it was and
+			// is reported, and the source line does not claim the home's skills were all kept.
 			sameTree(t, plan, filepath.Join(verifier, "skills/ak-plan"))
+			for _, want := range []string{
+				"verifier: the engineer source install has no skills for codex; nothing linked, selected skills are kept",
+				"verifier: ak-plan is selected but the engineer source install for codex does not have it; kept (drop it from skills or add it to exclude to remove it)",
+			} {
+				if r.code != 1 || !strings.Contains(r.stdout, want) {
+					t.Fatalf("%v: exit %d, want 1 and %q:\n%s", mode, r.code, want, r.stdout)
+				}
+			}
+			if strings.Contains(r.stdout, "the home's skills are kept") {
+				t.Fatalf("%v says the home's skills are kept while it removes one:\n%s", mode, r.stdout)
+			}
+		})
+	}
+}
+
+// acp scan reports each selected skill the source lacks, with no removal and no fix to run: the
+// finding names the home, the kept skill and how to drop it, and scan still exits 0. The source
+// lacks one skill, then every skill.
+func TestBotsScanReportsASelectedSkillTheSourceLacks(t *testing.T) {
+	for _, tc := range []struct{ name, drop, want string }{
+		{"missing one skill", ".agents/skills/ak-cook", "ak-cook"},
+		{"missing every skill", ".agents/skills", "ak-cook ak-plan"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, _, verifier, src := selectedSkillFixture(t)
+			os.RemoveAll(filepath.Join(src, tc.drop))
+			indexAtOldLocation(f, src)
+			skills := filepath.Join(verifier, "skills")
+			before := testkit.Fingerprint(skills)
+
+			fs := scanFindings(t, f)
+			if fd := fs["bot_links_drift"][verifier]; fd != nil {
+				t.Fatalf("scan plans a change for %s: %v", verifier, fd)
+			}
+			got := fs["bot_skill_unsourced"]
+			if len(got) != len(strings.Fields(tc.want)) {
+				t.Fatalf("bot_skill_unsourced: %v", got)
+			}
+			for _, name := range strings.Fields(tc.want) {
+				dest := filepath.Join(skills, name)
+				fd := got[dest]
+				if fd == nil {
+					t.Fatalf("no bot_skill_unsourced for %s: %v", dest, got)
+				}
+				p := fd["params"].(map[string]any)
+				if fd["fix"] != nil || p["home"] != verifier || p["bot"] != "verifier" || p["skill"] != name ||
+					!strings.Contains(fmt.Sprint(fd["title"]), "verifier") || !strings.Contains(fmt.Sprint(fd["title"]), name) ||
+					!strings.Contains(fmt.Sprint(fd["todo"]), "drop "+name+" from agentkit.skills or add it to agentkit.exclude") {
+					t.Fatalf("bot_skill_unsourced for %s: %v", name, fd)
+				}
+			}
+			r := acp(t, f, "", "scan", "--module", "hooks")
+			if r.code != 0 || !strings.Contains(r.stdout, "Bot verifier keeps skill ak-cook") ||
+				!strings.Contains(r.stdout, "drop ak-cook from agentkit.skills or add it to agentkit.exclude in bot-homes.json") ||
+				strings.Contains(r.stdout, "preview: acp bots sync") {
+				t.Fatalf("scan text: exit %d\n%s", r.code, r.stdout)
+			}
+			sameTree(t, before, skills)
 		})
 	}
 }

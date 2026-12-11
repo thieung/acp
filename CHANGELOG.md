@@ -34,8 +34,10 @@
   `--offline`) stays byte for byte and is reported: the home is not ok, `--json` lists it under a
   new `unsourced` key, and the sync prints `! <bot>: <skill> is selected but the <kit> source
   install for <target> does not have it; kept (drop it from skills or add it to exclude to remove
-  it)` and exits 1. `acp bots`, `--dry-run` and `acp doctor` report it the same way; `acp scan`
-  no longer plans to remove it but has no finding for it yet. Behaviour
+  it)` and exits 1, also when the source has no skills at all for the home's runtime. `acp bots`,
+  `--dry-run` and `acp doctor` report it the same way; `acp scan` and the MCP `acp_scan` no
+  longer plan to remove it and report it with a new `bot_skill_unsourced` finding (the home, the
+  kept skill and how to drop it; no fix command). Behaviour
   change from v0.2.0-beta.3: with `skills: "all"`, a skill the kit dropped stays until it is
   added to `exclude`, where it used to be removed at the next sync.
 - `acp bots add` and `acp bots remove` refuse `--apply` together with `--dry-run` (exit 2) before

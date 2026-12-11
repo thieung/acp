@@ -247,8 +247,9 @@ acp bots remove ~/.orca/bots/scout --apply    # leave one bot out and take acp's
   `bot-homes.json` removes a skill: acp removes one of its skill folders when the name is excluded
   or no longer listed under `skills`, never because the source install lacks it (an incomplete or
   stale install, another version under `--offline`). A selected skill the source does not have
-  stays as it is and is reported (`unsourced` in `--json`, the home is not ok and `acp bots sync`
-  exits 1); drop it from `skills` or add it to `exclude` to remove it. With `skills: "all"`, a
+  stays as it is and is reported (`unsourced` in `--json`, the home is not ok, `acp bots sync`
+  exits 1 and `acp scan` shows `bot_skill_unsourced`), also when the source has no skills at all
+  for the home's runtime; drop it from `skills` or add it to `exclude` to remove it. With `skills: "all"`, a
   skill the kit dropped therefore stays until you exclude it. acp owns
   only what the marker records: at the top of the home's skills folder, the real folders with a
   valid `.acp-bot-skill.json` (with a SHA-256 of `SKILL.md`); inside one, `SKILL.md` while it is a

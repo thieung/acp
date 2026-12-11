@@ -418,6 +418,16 @@
         "skill"
       ]
     },
+    "bot_skill_unsourced": {
+      "title": "Bot {bot} vẫn giữ skill {skill}, skill này không còn trong bản nguồn {kit}",
+      "what": "bot-homes.json vẫn chọn {skill}, nhưng bản nguồn {kit} cho {target} không có nó, nên acp giữ nguyên bản đã đặt ở {path}.",
+      "why": "acp chỉ xóa skill của nó khi bot-homes.json bỏ chọn, nên bản nguồn thiếu hay cũ không bao giờ lấy mất skill của bot.",
+      "ignore": "Bot {bot} tiếp tục dùng bản cũ của {skill}, bản này không còn được cập nhật từ bản nguồn.",
+      "todo": "Muốn xóa, bỏ {skill} khỏi agentkit.skills hoặc thêm nó vào agentkit.exclude trong bot-homes.json, rồi chạy acp bots sync. Muốn giữ, để nguyên bot-homes.json.",
+      "glossary": [
+        "skill"
+      ]
+    },
     "bot_home_invalid": {
       "title": "Một bot home trong bot-homes.json không dùng được",
       "what": "{home}: {problem}.",

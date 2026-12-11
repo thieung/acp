@@ -400,8 +400,8 @@ func (e *Engine) inAnyBotSource(c *BotConfig, name string) bool {
 // When this run's refresh of the home's source failed (srcFailed) it touches nothing and the home
 // has a problem. Only bot-homes.json removes a skill: one of acp's folders the selection still
 // names (or, with "all", does not exclude) stays even when the source lacks it, since an
-// incomplete or stale source install must not take skills away; it is reported (Unsourced) while
-// the source has skills for the home's runtime.
+// incomplete or stale source install must not take skills away; it is reported (Unsourced), also
+// when the source has no skills at all for the home's runtime.
 func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed bool) *BotHomeState {
 	st := &BotHomeState{Home: h}
 	label := h.Name
@@ -458,7 +458,7 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 		if dry {
 			log.Change("~ %s: link the %s skills once the source install for %s exists", label, c.Kit, target)
 		} else {
-			log.Issue("%s: the %s source install has no skills for %s; nothing linked, the home's skills are kept", label, c.Kit, target)
+			log.Issue("%s: the %s source install has no skills for %s; nothing linked, selected skills are kept", label, c.Kit, target)
 		}
 	}
 	st.Wanted = len(wanted)
@@ -511,12 +511,10 @@ func (e *Engine) SyncBotHome(c *BotConfig, h BotHome, log *Log, dry, srcFailed b
 			continue
 		}
 		if c.selects(name) {
-			if len(available) > 0 {
-				target, _ := TargetOf(h.SourceRuntime())
-				st.Unsourced = append(st.Unsourced, name)
-				log.Issue("%s: %s is selected but the %s source install for %s does not have it; kept "+
-					"(drop it from skills or add it to exclude to remove it)", label, name, c.Kit, target)
-			}
+			target, _ := TargetOf(h.SourceRuntime())
+			st.Unsourced = append(st.Unsourced, name)
+			log.Issue("%s: %s is selected but the %s source install for %s does not have it; kept "+
+				"(drop it from skills or add it to exclude to remove it)", label, name, c.Kit, target)
 			continue
 		}
 		st.Stale = append(st.Stale, name)
