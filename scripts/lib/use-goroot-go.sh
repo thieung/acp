@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Sourced by the build and verify scripts:
 #   . "$root/scripts/lib/use-goroot-go.sh"
 #   use_goroot_go build-desktop
