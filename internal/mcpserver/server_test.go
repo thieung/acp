@@ -205,3 +205,72 @@ func TestScanAndExplainCoverDeclaredPlugins(t *testing.T) {
 		t.Fatalf("scan ran claude: %s", calls)
 	}
 }
+
+// acp_scan reports a selected skill the bot source lacks like acp scan does: the home, the kept
+// skill and how to drop it, with no fix to run and no removal planned.
+func TestScanReportsABotSkillTheSourceLacks(t *testing.T) {
+	f := testkit.New(t)
+	home := filepath.Join(f.Home, ".orca/bots/verifier")
+	f.Write(filepath.Join(home, "bot.json"), `{"name": "verifier", "agent": "codex"}`)
+	f.Write(filepath.Join(home, "AGENTS.md"), "# bot\n")
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command(acpBin, args...)
+		cmd.Dir = f.Base
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("acp %v: %v\n%s", args, err, out)
+		}
+	}
+	run("bots", "add", "--discover", "~/.orca/bots", "--apply")
+	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"],
+  "agentkit": {"kit": "engineer", "channel": "beta", "skills": ["ak-cook", "ak-plan"]}}`)
+	src := filepath.Join(f.CP, "runtime/bot-skills/engineer-beta")
+	f.Write(filepath.Join(src, ".agents/skills/ak-plan/SKILL.md"), "---\nname: ak-plan\n---\n")
+	run("bots", "sync", "--offline")
+	cook := filepath.Join(home, "skills/ak-cook")
+	if !f.IsDir(cook) {
+		t.Fatalf("%s was not made", cook)
+	}
+	// The codex install at the pin lost ak-cook; its index lists files at an old location, so the
+	// source itself looks complete.
+	os.RemoveAll(filepath.Join(src, ".agents/skills/ak-cook"))
+	old := filepath.Join(f.Base, "old-source/.agents/skills/ak-cook/SKILL.md")
+	f.Write(old, "---\nname: ak-cook\n---\n")
+	f.Write(filepath.Join(src, ".agentkit/adapters/codex/engineer/.agentkit/native-skill-paths.json"), `["`+old+`"]`+"\n")
+	before := testkit.Fingerprint(home)
+
+	text, isErr := call(t, connect(t, f), "acp_scan", map[string]any{"module": "hooks"})
+	var report struct {
+		Findings []struct {
+			Code, Subject, Title, Todo string
+			Fix                        any
+			Params                     map[string]string
+		} `json:"findings"`
+	}
+	if isErr || json.Unmarshal([]byte(text), &report) != nil {
+		t.Fatalf("scan: %v %s", isErr, text)
+	}
+	found := 0
+	for _, fd := range report.Findings {
+		switch {
+		case fd.Code == "bot_links_drift" || fd.Code == "bot_source_outdated":
+			t.Errorf("unexpected %s: %+v", fd.Code, fd)
+		case fd.Code == "bot_skill_unsourced":
+			found++
+			if fd.Subject != cook || fd.Fix != nil || fd.Params["home"] != home || fd.Params["skill"] != "ak-cook" ||
+				!strings.Contains(fd.Title, "verifier") || !strings.Contains(fd.Title, "ak-cook") ||
+				!strings.Contains(fd.Todo, "drop ak-cook from agentkit.skills or add it to agentkit.exclude in bot-homes.json") {
+				t.Errorf("finding %+v", fd)
+			}
+		}
+	}
+	if found != 1 {
+		t.Fatalf("want one bot_skill_unsourced in %s", text)
+	}
+	after := testkit.Fingerprint(home)
+	for p, v := range before {
+		if after[p] != v {
+			t.Errorf("changed: %s", p)
+		}
+	}
+}

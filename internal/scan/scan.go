@@ -1108,5 +1108,14 @@ func botChecks(ctx context.Context, c *collector) {
 			c.add("bot_link_blocked", Decide, "hooks", dest,
 				map[string]string{"home": h.Path, "bot": h.Name, "skill": name, "path": dest}, dest, nil)
 		}
+		// A selected skill the source lacks stays; only bot-homes.json removes it, so there is no fix
+		// to run: the finding says how to drop it.
+		for _, name := range st.Unsourced {
+			dest := filepath.Join(h.Folder(), name)
+			target, _ := core.TargetOf(h.SourceRuntime())
+			c.add("bot_skill_unsourced", Warn, "hooks", dest,
+				map[string]string{"home": h.Path, "bot": h.Name, "skill": name, "path": dest, "kit": cfg.Kit, "target": target},
+				fmt.Sprintf("%s: %s is selected but the %s source install for %s does not have it; kept", h.Name, name, cfg.Kit, target), nil)
+		}
 	}
 }

@@ -2,6 +2,63 @@
 
 ## Unreleased
 
+- `acp bots` supports Orca bots whose `bot.json` says `"agent": "antigravity"`. They no longer
+  need a `skip` entry and hand-made links: `acp bots sync` puts the selected `ak-*` skills, from the
+  AgentKit `codex` install (AgentKit has no Antigravity target), straight into the home's
+  `.agents/skills/`, the folder Antigravity loads, with the same real folders and
+  `.acp-bot-skill.json` markers as `<home>/skills/` for Claude Code and Codex bots. `acp bots`,
+  `acp bots add`, `acp bots remove`, `--dry-run`, `--json`, `acp doctor` and `acp scan` treat them
+  like the others, and Orca's own entries in `.agents/skills` stay. `acp bots --json` gives each home's
+  `skills_folder`. A home with another agent is still reported and left alone.
+- `acp bots` owns only what its `.acp-bot-skill.json` marker records. At the top of a home's skills
+  folder that is the real folders with a valid marker; a symlink is never acp's, wherever it
+  points, so acp no longer adopts or removes links into the bot source (older acp releases never
+  made such links; they came from a manual workaround). A wanted skill held by a link is reported
+  as blocked with the way out (`rm <link>`, then `acp bots sync`); an unwanted `ak-*` link into the
+  bot source is kept and noted (`i` in the `acp bots` table, `kept` in each home of `--json`)
+  without making the home unhealthy, also while the source has no skills for the home. A marker
+  needs a SHA-256 of `SKILL.md`. Inside an acp folder, acp owns `SKILL.md` while it is a regular
+  file whose hash matches the marker, and a link only when its raw target string is exactly
+  `<marker source>/<entry name>`; anything else there (for example a `SKILL.md` linked into the
+  source, or a `references` link through an alias under `runtime/bot-skills`, or one that reaches
+  the source through a linked folder and `..`) is reported and kept by `bots sync` and
+  `bots remove`.
+- `acp bots sync` leaves every home untouched when the source did not refresh in that run
+  (including a missing pin or an unreadable lock); each such home row then has a problem and is not
+  ok. When the source has no skills for the home's runtime, it keeps every skill the selection
+  still wants until a usable source exists.
+- `acp bots sync` removes one of acp's skill folders only when `bot-homes.json` drops the name
+  (excluded, or no longer listed under `skills`), never because the source install lacks it
+  ([#28](https://github.com/thieung/acp/issues/28)). A selected skill the source does not have (an
+  incomplete or stale install, an index pointing at an old location, another version under
+  `--offline`) stays byte for byte and is reported: the home is not ok, `--json` lists it under a
+  new `unsourced` key, and the sync prints `! <bot>: <skill> is selected but the <kit> source
+  install for <target> does not have it; kept (drop it from skills or add it to exclude to remove
+  it)` and exits 1, also when the source has no skills at all for the home's runtime. `acp bots`,
+  `--dry-run` and `acp doctor` report it the same way; `acp scan` and the MCP `acp_scan` no
+  longer plan to remove it and report it with a new `bot_skill_unsourced` finding (the home, the
+  kept skill and how to drop it; no fix command). Behaviour
+  change from v0.2.0-beta.3: with `skills: "all"`, a skill the kit dropped stays until it is
+  added to `exclude`, where it used to be removed at the next sync.
+- `acp bots add` and `acp bots remove` refuse `--apply` together with `--dry-run` (exit 2) before
+  writing anything; `--dry-run` belongs to `acp bots sync`.
+- `acp bots` follow-ups ([#26](https://github.com/thieung/acp/issues/26)):
+  - A marker's `SKILL.md` digest must be 64 lower-case hex digits, as acp writes it; a folder
+    whose marker has any other spelling (upper case included) is not acp's.
+  - The kept note compares a link's target with the bot source after resolving both, so a link
+    written through an alias of the control plane (`/tmp` for `/private/tmp`, a linked
+    `ACP_ROOT`), even a dangling one, is listed. `acp bots sync` now prints one `i` line per kept
+    link; the exit code and health do not change.
+  - `acp bots remove --apply` writes `bot-homes.json` first, then cleans each home that left it. A
+    home it cannot clean is reported, the other homes are still cleaned and the exit code is 1;
+    `acp bots remove <home> --apply` (or `--discover <dir> --apply`) finishes a home that is
+    already out of the registration. It also takes an emptied `.agents` out of an antigravity home.
+  - acp lists its marker folders in the other runtime's skills folder of a home whose agent
+    changed (`skills/` or `.agents/skills/`) under a new `leftover` key (`.agents/skills/ak-cook`),
+    with an `i` line in the `acp bots` table and the `acp bots sync` output. It does not remove
+    them, and they do not change the exit code or health.
+  - The kept note follows a link's raw target as the system does, so a target that goes through
+    a link and then `..` out of the bot source is not listed.
 - `acp link` and `acp sync` link a worktree's runtime entry points (`.claude/settings.json`,
   `.claude/settings.local.json`, `.codex/config.toml`, `.codex/hooks.json`) last, after every
   hook, script, agent, skill and `.agentkit` file. A Claude Code or Codex session already starting

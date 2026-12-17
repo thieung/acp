@@ -39,7 +39,7 @@ var contracts = []contract{
 	{name: "global", summary: "link global personal skills into user homes", mutation: true, risk: "low", preview: "--check"},
 	{name: "bots", summary: "bot homes from bot-homes.json (Orca bots): source install, ak-* skill links per home"},
 	{name: "bots sync", summary: "install or refresh the bot skills source (AgentKit skills only) and link ak-* skills " +
-		"into each bot home's skills folder", mutation: true, risk: "low", preview: "--dry-run", network: true},
+		"into each bot home's skills folder (skills/, or .agents/skills for antigravity bots)", mutation: true, risk: "low", preview: "--dry-run", network: true},
 	{name: "bots add", summary: "register bot homes or a --discover folder in bot-homes.json, then sync",
 		mutation: true, risk: "low", preview: "default; preview until --apply", confirm: "--apply", network: true},
 	{name: "bots remove", summary: "unregister bot homes or a --discover folder and remove acp's links from them",

@@ -229,19 +229,54 @@ acp bots remove ~/.orca/bots/scout --apply    # leave one bot out and take acp's
 ```
 
 - A subfolder of a `discover` folder is a bot home when it has a `bot.json`; `homes` lists more,
-  `skip` leaves discovered ones out. `bot.json`'s `agent` (`claude` or `codex`) picks the skills of
-  that AgentKit target. `skills` takes `all`, presets or a list of skill names; `exclude` drops some.
+  `skip` leaves discovered ones out. `bot.json`'s `agent` (`claude`, `codex` or `antigravity`)
+  picks the skills of that AgentKit target; an `antigravity` bot gets the `codex` skills, since
+  AgentKit has no Antigravity target and both load the same `.agents/skills` layout. A home with
+  another agent is reported and left alone. `skills` takes `all`, presets or a list of skill names; `exclude` drops some.
 - acp runs `ak kit init` once per target into `runtime/bot-skills/<kit>-<channel>/` at the
   channel's pin. `acp sync --all` and `acp upgrade` refresh it like a project, and `acp upgrade`
   keeps the kit in the pin even when no project uses it.
-- Each selected skill becomes a real folder in `<home>/skills/`: a copy of `SKILL.md`, the skill's
-  other files linked into the source, and a `.acp-bot-skill.json` marker. Orca links only real
-  folders of a bot's skills into `.claude/skills` and `.agents/skills`, and Codex skips a skill
-  whose `SKILL.md` is a symlink. acp never writes `.claude`, `.agents`, `AGENTS.md`, `CLAUDE.md` or
-  `bot.json` in a home.
-- A sync copies a `SKILL.md` the source changed and removes skills the selection dropped. A folder
-  without acp's marker, a `SKILL.md` changed by hand or a file acp did not put in a skill folder is
-  reported and left alone. `acp status`, `acp doctor` and `acp scan` report bot homes too.
+- Each selected skill becomes a real folder in the home's skills folder: a copy of `SKILL.md`, the
+  skill's other files linked into the source, and a `.acp-bot-skill.json` marker. For `claude` and
+  `codex` bots that folder is `<home>/skills/`: Orca links only real folders of a bot's skills into
+  `.claude/skills` and `.agents/skills`, and Codex skips a skill whose `SKILL.md` is a symlink. For
+  `antigravity` bots it is `<home>/.agents/skills/`, the folder Antigravity loads itself; skills
+  Orca or you put there stay as they are. Other than that folder, acp never writes `.claude`,
+  `.agents`, `AGENTS.md`, `CLAUDE.md` or `bot.json` in a home.
+- A sync copies a `SKILL.md` the source changed and removes skills the selection dropped. Only
+  `bot-homes.json` removes a skill: acp removes one of its skill folders when the name is excluded
+  or no longer listed under `skills`, never because the source install lacks it (an incomplete or
+  stale install, another version under `--offline`). A selected skill the source does not have
+  stays as it is and is reported (`unsourced` in `--json`, the home is not ok, `acp bots sync`
+  exits 1 and `acp scan` shows `bot_skill_unsourced`), also when the source has no skills at all
+  for the home's runtime; drop it from `skills` or add it to `exclude` to remove it. With `skills: "all"`, a
+  skill the kit dropped therefore stays until you exclude it. acp owns
+  only what the marker records: at the top of the home's skills folder, the real folders with a
+  valid `.acp-bot-skill.json` (with a SHA-256 of `SKILL.md`); inside one, `SKILL.md` while it is a
+  regular file whose hash matches the marker, and a link only when its raw target string is exactly
+  `<marker source>/<entry name>` (a path that reaches the same place another way is not). A symlink in the skills folder is
+  never acp's, wherever it points: a wanted skill held by one is reported as blocked (`rm` the link,
+  then `acp bots sync`), and an unwanted `ak-*` link into the bot source is kept and noted (`i` in
+  the `acp bots` table and in the `acp bots sync` output, `kept` in `--json`) without making the
+  home unhealthy. A
+  folder without acp's marker, a `SKILL.md` changed by hand or anything else acp did not put in a
+  skill folder is reported and left alone, by `bots sync` and `bots remove` alike.
+- When the source did not refresh in a sync (a failed install, a missing pin or an unreadable
+  lock), every home that gets skills from it is left as it is and its row has a problem. `acp
+  status`, `acp doctor` and `acp scan` report bot homes too.
+- A bot whose agent changed (for example `codex` to `antigravity`, or `antigravity` to `claude`)
+  still has acp's skills in the skills folder of its previous runtime. acp keeps no record of the
+  previous agent, so it looks in the other runtime's skills folder of the home (`skills/` or
+  `.agents/skills/`) and lists acp's marker folders there as `leftover` (for example
+  `.agents/skills/ak-cook`), with an `i` line in the `acp bots` table and in the `acp bots sync`
+  output. It does not remove them: the bot may still read them, through Orca's links or while the
+  new runtime's copy is blocked. A leftover does not change the exit code or health; once nothing
+  uses one, remove it by hand (`rm -r <home>/skills/ak-cook`).
+- `acp bots remove --apply` writes `bot-homes.json` first, then takes acp's skills out of each home
+  that left it. A home it cannot clean (something acp did not make in one of its skill folders) is
+  reported, the other homes are still cleaned and the exit code is 1; once the cause is gone,
+  `acp bots remove <home> --apply` (or `--discover <dir> --apply`) cleans a home that is already
+  out of the registration.
 - Skills that call files under `.claude/hooks/` of the project they run in (`ak-github`,
   `ak-review-pr`, `ak-ship` read `.claude/hooks/lib/*.cjs`) do not find them in a bot home; they
   fall back or fail at that step.
