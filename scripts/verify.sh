@@ -83,6 +83,10 @@ step() { # name command...
   fi
 }
 
+# Scripts that run go use the go that owns GOROOT (#13).
+step "check-goroot-go.sh" sh scripts/tests/check-goroot-go.sh
+step "test-check-goroot-go.sh" sh scripts/tests/test-check-goroot-go.sh
+
 # ci.yml, test job (this OS) and install job.
 step "go vet" go vet ./...
 step "go test -race" go test -race ./...
