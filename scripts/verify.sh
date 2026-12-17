@@ -12,7 +12,7 @@ set -eu
 # git command the tests run in their throwaway fixtures acts on this repo instead: a pre-push run
 # once set core.bare, added a branch and a worktree and moved HEAD. Drop them all; git finds the
 # repo from $root by itself.
-unset $(git rev-parse --local-env-vars 2>/dev/null) 2>/dev/null || true
+for v in $(git rev-parse --local-env-vars 2>/dev/null); do unset "$v" 2>/dev/null || true; done
 
 usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit "${1:-2}"; }
 rev=
@@ -82,6 +82,15 @@ step() { # name command...
     fail "$name failed; full log: $log"
   fi
 }
+
+# The shell scripts are this repository's CI, so they get linted first. Like Docker and Swift, the
+# linter is a tool on this machine; without it the step is skipped with a note. The globs expand in
+# the copy, so --rev lints that commit's scripts.
+if command -v shellcheck >/dev/null 2>&1; then
+  step "shellcheck" sh -c 'shellcheck install.sh scripts/*.sh scripts/lib/*.sh scripts/tests/*.sh .githooks/pre-push'
+else
+  printf '%-36s %s\n' "shellcheck" "skipped: not installed (brew install shellcheck)"
+fi
 
 # ci.yml, test job (this OS) and install job.
 step "go vet" go vet ./...
