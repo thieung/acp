@@ -44,7 +44,7 @@ env:
   # Pick the coding agent: claude, codex or gemini (or none for a placeholder report),
   # then add its secret under Settings -> Secrets and variables -> Actions:
   #   claude -> ANTHROPIC_API_KEY, codex -> OPENAI_API_KEY, gemini -> GEMINI_API_KEY
-  GARDEN_AGENT: claude
+  GARDEN_AGENT: none
   # The command that proves a change in your repo (lint, typecheck, tests).
   # Required for draft-pr; it runs in the verify job, outside the agent.
   GARDEN_VERIFY_CMD: 'sh scripts/verify.sh --skip-linux --skip-desktop'
