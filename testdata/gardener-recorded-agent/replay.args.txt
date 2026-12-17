@@ -1,0 +1,13 @@
+--at
+892e37b~1
+--with
+scripts/tests/check-goroot-go.sh
+--with
+scripts/tests/fixtures/goroot-go/bad/build.sh
+--with
+scripts/tests/fixtures/goroot-go/good/build.sh
+--grep
+runs go without use_goroot_go
+--
+sh
+scripts/tests/check-goroot-go.sh

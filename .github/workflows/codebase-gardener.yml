@@ -219,6 +219,16 @@ jobs:
           npx -y "@google/gemini-cli@${GEMINI_CLI_VERSION}" --approval-mode auto_edit \
             -p "$(cat .garden/run/prompt.md)"
 
+      - name: 'TEST ONLY: recorded agent output (no model call)'
+        run: |
+          set -euo pipefail
+          # Not part of the pack. Replays a Claude Code run recorded on 2026-12-08:
+          # working tree only (no --index, no commit), then the report and replay args.
+          git apply testdata/gardener-recorded-agent/agent-garden.patch
+          mkdir -p .garden/run
+          cp testdata/gardener-recorded-agent/agent-report.md .garden/run/report.md
+          cp testdata/gardener-recorded-agent/replay.args.txt .garden/run/replay.args
+
       - name: Write a placeholder report when no agent wrote one
         if: always()
         run: |
