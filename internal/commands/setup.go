@@ -310,12 +310,12 @@ func linkCLI(e *Env, root *core.Root, apply bool) (int, error) {
 	}
 	// A new link renamed over the old entry, so a terminal never finds acp missing.
 	tmp := filepath.Join(dir, fmt.Sprintf(".acp.%d", os.Getpid()))
-	os.Remove(tmp)
+	_ = os.Remove(tmp) // a leftover of a crashed run; Symlink reports anything still in the way
 	if err := os.Symlink(self, tmp); err != nil {
 		return 0, err
 	}
 	if err := os.Rename(tmp, dest); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp) // best effort; the rename error is the one to report
 		return 0, err
 	}
 	e.Set("applied", true)

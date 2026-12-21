@@ -71,9 +71,9 @@ func WriteFileAtomic(path string, data []byte, newMode fs.FileMode) error {
 		return err
 	}
 	name := tmp.Name()
-	fail := func(err error) error {
-		tmp.Close()
-		os.Remove(name)
+	fail := func(err error) error { // best-effort cleanup; err is the one to report
+		_ = tmp.Close()
+		_ = os.Remove(name)
 		return err
 	}
 	if err := tmp.Chmod(mode); err != nil {
@@ -86,11 +86,11 @@ func WriteFileAtomic(path string, data []byte, newMode fs.FileMode) error {
 		return fail(err)
 	}
 	if err := tmp.Close(); err != nil {
-		os.Remove(name)
+		_ = os.Remove(name) // best effort; the close error is the one to report
 		return err
 	}
 	if err := os.Rename(name, target); err != nil {
-		os.Remove(name)
+		_ = os.Remove(name) // best effort; the rename error is the one to report
 		return err
 	}
 	return nil

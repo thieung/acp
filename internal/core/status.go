@@ -146,7 +146,7 @@ func (e *Engine) ProjectStatus(p *Project) *Object {
 	}
 	info.Set("plugins", plugins)
 	log := NewLog("")
-	e.SyncCheckout(p, main, main, log, LinkOpts{Dry: true})
+	_ = e.SyncCheckout(p, main, main, log, LinkOpts{Dry: true}) // a stop is an issue in log
 	total := 0
 	for _, r := range Runtimes {
 		total += len(p.Personal(r))
@@ -168,7 +168,7 @@ func (e *Engine) ProjectStatus(p *Project) *Object {
 	linked := 0
 	for _, wt := range trees {
 		wlog := NewLog("")
-		e.SyncCheckout(p, main, wt, wlog, LinkOpts{Dry: true})
+		_ = e.SyncCheckout(p, main, wt, wlog, LinkOpts{Dry: true}) // a stop is an issue in wlog
 		if clean := len(wlog.Changes) == 0 && len(wlog.Issues) == 0; clean {
 			linked++
 		}

@@ -181,7 +181,7 @@ func writeEnvelope(w io.Writer, kind string, e *Env, text string, code int, err 
 	if mErr != nil {
 		out = []byte(fmt.Sprintf("{\"schema_version\":1,\"kind\":%q,\"exit_code\":1,\"error\":%q}\n", kind, mErr.Error()))
 	}
-	w.Write(out)
+	_, _ = w.Write(out) // stdout is gone; there is nowhere left to report that
 }
 
 // warnNoFix prints the one-line notice for the retired --no-fix flag.

@@ -231,8 +231,8 @@ func New(t *testing.T) *Fixture {
 	for _, k := range []string{"ACP_LANG", "LC_ALL", "LC_MESSAGES", "LANG"} {
 		t.Setenv(k, "")
 	}
-	os.MkdirAll(filepath.Join(f.Home, ".claude"), 0o755)
-	os.MkdirAll(filepath.Join(f.Home, ".codex"), 0o755)
+	f.mkdir(filepath.Join(f.Home, ".claude"))
+	f.mkdir(filepath.Join(f.Home, ".codex"))
 
 	f.Write(filepath.Join(f.CP, "skills/herdr/SKILL.md"), "---\nname: herdr\n---\n")
 	f.Write(filepath.Join(f.CP, "agentkit-releases.lock.json"),
@@ -241,7 +241,7 @@ func New(t *testing.T) *Fixture {
   "agentkit": {"kit": "engineer", "channel": "beta", "targets": ["claude-code", "codex"], "skills": "all"}}`)
 	f.Overlay(map[string]string{"demo": f.Repo})
 
-	os.MkdirAll(f.Repo, 0o755)
+	f.mkdir(f.Repo)
 	f.Git(f.Repo, "init", "-q")
 	f.Write(filepath.Join(f.Repo, ".claude/rules/team.md"), "tracked")
 	f.Git(f.Repo, "add", ".")
@@ -262,8 +262,18 @@ func (f *Fixture) Write(path, content string) {
 }
 
 func (f *Fixture) Executable(path, content string) {
+	f.T.Helper()
 	f.Write(path, content)
-	os.Chmod(path, 0o755)
+	if err := os.Chmod(path, 0o755); err != nil {
+		f.T.Fatal(err)
+	}
+}
+
+func (f *Fixture) mkdir(dir string) {
+	f.T.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		f.T.Fatal(err)
+	}
 }
 
 func (f *Fixture) Read(path string) string {
@@ -290,7 +300,7 @@ func (f *Fixture) Overlay(repos map[string]string) {
 
 func (f *Fixture) Symlink(target, link string) {
 	f.T.Helper()
-	os.MkdirAll(filepath.Dir(link), 0o755)
+	f.mkdir(filepath.Dir(link))
 	if err := os.Symlink(target, link); err != nil {
 		f.T.Fatal(err)
 	}
@@ -299,7 +309,7 @@ func (f *Fixture) Symlink(target, link string) {
 // StoreLink is a link left by the retired snapshot store; it must not block `ak kit init`.
 func (f *Fixture) StoreLink() string {
 	store := filepath.Join(f.CP, "runtime/agentkit-store/channels/beta/engineer/claude-code/skills/ak-cook")
-	os.MkdirAll(store, 0o755)
+	f.mkdir(store)
 	f.Symlink(store, filepath.Join(f.Repo, ".claude/skills/ak-cook"))
 	return store
 }
@@ -348,7 +358,8 @@ func (f *Fixture) RealPath(p string) string {
 func Fingerprint(dirs ...string) map[string]string {
 	out := map[string]string{}
 	for _, dir := range dirs {
-		filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		// The walk skips what it cannot read and never stops, so it returns no error.
+		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
 			}

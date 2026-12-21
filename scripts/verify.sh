@@ -91,6 +91,12 @@ if command -v shellcheck >/dev/null 2>&1; then
 else
   printf '%-36s %s\n' "shellcheck" "skipped: not installed (brew install shellcheck)"
 fi
+# .golangci.yml is a v2 config; an older golangci-lint would reject it, so it is skipped with a note.
+case $(golangci-lint version --short 2>/dev/null) in
+  2.*) step "golangci-lint" golangci-lint run ./... ;;
+  "") printf '%-36s %s\n' "golangci-lint" "skipped: not installed (brew install golangci-lint)" ;;
+  *) printf '%-36s %s\n' "golangci-lint" "skipped: needs version 2, found $(golangci-lint version --short)" ;;
+esac
 
 # ci.yml, test job (this OS) and install job.
 step "go vet" go vet ./...
