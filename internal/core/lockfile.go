@@ -77,7 +77,7 @@ func tryLock(path string) (*Lock, error) {
 		return nil, err
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		f.Close()
+		_ = f.Close() // never locked; the flock error is the one to report
 		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
 			return nil, ErrLockBusy
 		}
@@ -104,7 +104,8 @@ func (l *Lock) Release() {
 	if h.n > 0 {
 		return
 	}
-	syscall.Flock(int(h.f.Fd()), syscall.LOCK_UN)
-	h.f.Close()
+	// Closing the file drops the flock even when the unlock fails; neither leaves anything to do.
+	_ = syscall.Flock(int(h.f.Fd()), syscall.LOCK_UN)
+	_ = h.f.Close()
 	delete(locks, l.path)
 }

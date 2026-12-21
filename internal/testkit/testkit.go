@@ -8,6 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -203,9 +206,74 @@ awk -v t="[mcp_servers.$name]" -v sub_="[mcp_servers.$name." '
 type Fixture struct {
 	T                                           *testing.T
 	Base, CP, Repo, WT, Home, AK, Claude, Codex string
+
+	env      map[string]string // the variables the fixture sets, for the commands it runs
+	parallel bool              // env stays off the process (NewParallel)
 }
 
+// New sets the fixture's variables on the process with t.Setenv, so code the test runs in-process
+// (internal/core) sees them. Such a test cannot be parallel.
 func New(t *testing.T) *Fixture {
+	t.Helper()
+	return newFixture(t, false)
+}
+
+// NewParallel marks the test parallel and keeps the fixture's variables off the process: only the
+// commands it runs get them, through Environ (Git does). Use it when the test runs acp and git as
+// child processes and reads no HOME, ACP_ROOT or the like in-process; set more variables with
+// f.Setenv, never t.Setenv.
+func NewParallel(t *testing.T) *Fixture {
+	t.Helper()
+	markedMu.Lock()
+	first := !marked[t]
+	marked[t] = true
+	markedMu.Unlock()
+	if first { // a second fixture in the same test must not call t.Parallel again
+		t.Parallel()
+		t.Cleanup(func() { markedMu.Lock(); delete(marked, t); markedMu.Unlock() })
+	}
+	return newFixture(t, true)
+}
+
+var (
+	markedMu sync.Mutex
+	marked   = map[*testing.T]bool{}
+)
+
+// Setenv sets a variable for the commands the fixture runs (and, for New, on the process).
+func (f *Fixture) Setenv(key, value string) {
+	f.T.Helper()
+	if !f.parallel {
+		f.T.Setenv(key, value)
+	}
+	f.env[key] = value
+}
+
+// Environ is the process environment with the fixture's variables applied, for a child process.
+// For New the process already carries them, along with anything the test set with t.Setenv.
+func (f *Fixture) Environ() []string {
+	if !f.parallel {
+		return os.Environ()
+	}
+	out := []string{}
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if _, set := f.env[k]; !set {
+			out = append(out, kv)
+		}
+	}
+	keys := make([]string, 0, len(f.env))
+	for k := range f.env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		out = append(out, k+"="+f.env[k])
+	}
+	return out
+}
+
+func newFixture(t *testing.T, parallel bool) *Fixture {
 	t.Helper()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -213,7 +281,8 @@ func New(t *testing.T) *Fixture {
 	}
 	f := &Fixture{T: t, Base: base, CP: filepath.Join(base, "cp"), Repo: filepath.Join(base, "repo"),
 		WT: filepath.Join(base, "wt"), Home: filepath.Join(base, "home"), AK: filepath.Join(base, "bin/ak"),
-		Claude: filepath.Join(base, "bin/claude"), Codex: filepath.Join(base, "bin/codex")}
+		Claude: filepath.Join(base, "bin/claude"), Codex: filepath.Join(base, "bin/codex"),
+		env: map[string]string{}, parallel: parallel}
 	ignore := filepath.Join(base, "global-ignore")
 	f.Write(ignore, "plans/\n")
 	f.Write(filepath.Join(base, "gitconfig"), "[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n"+
@@ -225,14 +294,14 @@ func New(t *testing.T) *Fixture {
 		"GIT_CONFIG_NOSYSTEM": "1", "XDG_CONFIG_HOME": filepath.Join(base, "xdg"), "ACP_ROOT": f.CP, "ACP_AK": f.AK,
 		"ACP_CLAUDE": f.Claude, "ACP_CODEX": f.Codex,
 		"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": "", "PI_CODING_AGENT_DIR": "", "OMP_HOME": "", "ACP_BIN": ""} {
-		t.Setenv(k, v)
+		f.Setenv(k, v)
 	}
 	// acp's plain-language text follows these (core.Lang); tests read English unless they set one.
 	for _, k := range []string{"ACP_LANG", "LC_ALL", "LC_MESSAGES", "LANG"} {
-		t.Setenv(k, "")
+		f.Setenv(k, "")
 	}
-	os.MkdirAll(filepath.Join(f.Home, ".claude"), 0o755)
-	os.MkdirAll(filepath.Join(f.Home, ".codex"), 0o755)
+	f.mkdir(filepath.Join(f.Home, ".claude"))
+	f.mkdir(filepath.Join(f.Home, ".codex"))
 
 	f.Write(filepath.Join(f.CP, "skills/herdr/SKILL.md"), "---\nname: herdr\n---\n")
 	f.Write(filepath.Join(f.CP, "agentkit-releases.lock.json"),
@@ -241,7 +310,7 @@ func New(t *testing.T) *Fixture {
   "agentkit": {"kit": "engineer", "channel": "beta", "targets": ["claude-code", "codex"], "skills": "all"}}`)
 	f.Overlay(map[string]string{"demo": f.Repo})
 
-	os.MkdirAll(f.Repo, 0o755)
+	f.mkdir(f.Repo)
 	f.Git(f.Repo, "init", "-q")
 	f.Write(filepath.Join(f.Repo, ".claude/rules/team.md"), "tracked")
 	f.Git(f.Repo, "add", ".")
@@ -262,8 +331,18 @@ func (f *Fixture) Write(path, content string) {
 }
 
 func (f *Fixture) Executable(path, content string) {
+	f.T.Helper()
 	f.Write(path, content)
-	os.Chmod(path, 0o755)
+	if err := os.Chmod(path, 0o755); err != nil {
+		f.T.Fatal(err)
+	}
+}
+
+func (f *Fixture) mkdir(dir string) {
+	f.T.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		f.T.Fatal(err)
+	}
 }
 
 func (f *Fixture) Read(path string) string {
@@ -290,7 +369,7 @@ func (f *Fixture) Overlay(repos map[string]string) {
 
 func (f *Fixture) Symlink(target, link string) {
 	f.T.Helper()
-	os.MkdirAll(filepath.Dir(link), 0o755)
+	f.mkdir(filepath.Dir(link))
 	if err := os.Symlink(target, link); err != nil {
 		f.T.Fatal(err)
 	}
@@ -299,7 +378,7 @@ func (f *Fixture) Symlink(target, link string) {
 // StoreLink is a link left by the retired snapshot store; it must not block `ak kit init`.
 func (f *Fixture) StoreLink() string {
 	store := filepath.Join(f.CP, "runtime/agentkit-store/channels/beta/engineer/claude-code/skills/ak-cook")
-	os.MkdirAll(store, 0o755)
+	f.mkdir(store)
 	f.Symlink(store, filepath.Join(f.Repo, ".claude/skills/ak-cook"))
 	return store
 }
@@ -313,7 +392,9 @@ func (f *Fixture) Native() {
 
 func (f *Fixture) Git(dir string, args ...string) string {
 	f.T.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = f.Environ()
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		f.T.Fatalf("git %v: %v\n%s", args, err, out)
 	}
@@ -348,7 +429,8 @@ func (f *Fixture) RealPath(p string) string {
 func Fingerprint(dirs ...string) map[string]string {
 	out := map[string]string{}
 	for _, dir := range dirs {
-		filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		// The walk skips what it cannot read and never stops, so it returns no error.
+		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
 			}

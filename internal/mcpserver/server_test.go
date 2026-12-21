@@ -252,10 +252,10 @@ func TestScanReportsABotSkillTheSourceLacks(t *testing.T) {
 	}
 	found := 0
 	for _, fd := range report.Findings {
-		switch {
-		case fd.Code == "bot_links_drift" || fd.Code == "bot_source_outdated":
+		switch fd.Code {
+		case "bot_links_drift", "bot_source_outdated":
 			t.Errorf("unexpected %s: %+v", fd.Code, fd)
-		case fd.Code == "bot_skill_unsourced":
+		case "bot_skill_unsourced":
 			found++
 			if fd.Subject != cook || fd.Fix != nil || fd.Params["home"] != home || fd.Params["skill"] != "ak-cook" ||
 				!strings.Contains(fd.Title, "verifier") || !strings.Contains(fd.Title, "ak-cook") ||

@@ -164,9 +164,11 @@ func (s *session) adopt(o op) {
 	if err := os.Symlink(o.target, dest); err != nil {
 		s.log.Issue("cannot link %s (%v); the copy was put back", o.rel, err)
 		if lstatIsLink(dest) {
-			os.Remove(dest)
+			_ = os.Remove(dest) // the move below reports anything still in the way
 		}
-		s.e.move(backup, dest)
+		if err := s.e.move(backup, dest); err != nil {
+			s.log.Issue("cannot put the copy of %s back (%v); it is at %s", o.rel, err, backup)
+		}
 	}
 }
 
@@ -177,11 +179,11 @@ func (e *Engine) move(from, to string) error {
 		return err
 	}
 	if err := copyTree(from, to); err != nil {
-		os.RemoveAll(to)
+		_ = os.RemoveAll(to) // best effort; from is untouched and the copy error is the one to report
 		return err
 	}
 	if !sameTree(from, to) {
-		os.RemoveAll(to)
+		_ = os.RemoveAll(to) // best effort; from is untouched
 		return fmt.Errorf("the copy of %s does not match", from)
 	}
 	return os.RemoveAll(from)
@@ -225,11 +227,11 @@ func copyFile(from, to string, mode fs.FileMode) error {
 		return err
 	}
 	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
+		_ = out.Close() // the copy error is the one to report
 		return err
 	}
 	if err := out.Sync(); err != nil {
-		out.Close()
+		_ = out.Close() // the sync error is the one to report
 		return err
 	}
 	return out.Close()

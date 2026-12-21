@@ -148,7 +148,9 @@ func (s *session) record(rel string) {
 	}
 	s.backfill++
 	if !s.dry {
-		s.ledger.Add(LedgerEntry{Path: rel, Target: raw})
+		if err := s.ledger.Add(LedgerEntry{Path: rel, Target: raw}); err != nil {
+			s.log.Issue("cannot record %s in the link ledger: %v", rel, err)
+		}
 	}
 }
 
@@ -205,12 +207,19 @@ func (s *session) apply(ops []op) {
 	if s.ledger != nil {
 		pending := []string{}
 		for _, o := range ops {
+			// A link the ledger cannot record would outlive acp's unlink, so nothing is written.
+			var err error
 			switch o.kind {
 			case opLink, opAdopt:
-				s.ledger.Add(LedgerEntry{Path: o.rel, Target: o.target})
+				err = s.ledger.Add(LedgerEntry{Path: o.rel, Target: o.target})
 				pending = append(pending, o.rel)
 			case opMkdir:
-				s.ledger.Add(LedgerEntry{Path: o.rel, Dir: true})
+				err = s.ledger.Add(LedgerEntry{Path: o.rel, Dir: true})
+			}
+			if err != nil {
+				s.log.Issue("cannot record %s in the link ledger: %v", o.rel, err)
+				s.stopped = err
+				return
 			}
 		}
 		if err := s.ledger.Save(); err != nil {
@@ -304,7 +313,7 @@ func (e *Engine) swapLink(target, p string) error {
 		return err
 	}
 	if err := e.renameLink(tmp, p); err != nil {
-		os.Remove(tmp)
+		_ = os.Remove(tmp) // best effort; the rename error is the one to report
 		return err
 	}
 	return nil
@@ -450,7 +459,7 @@ func (e *Engine) UnlinkAll(main, dir string, dry bool) ([]string, error) {
 	}
 	sort.Sort(sort.Reverse(sort.StringSlice(dirs)))
 	for _, rel := range dirs {
-		os.Remove(s.abs(rel)) // only succeeds when empty; anything inside stays
+		_ = os.Remove(s.abs(rel)) // only succeeds when empty; anything inside stays
 	}
 	for _, en := range s.ledger.Entries() {
 		s.ledger.Remove(en.Path)

@@ -15,8 +15,9 @@ import (
 )
 
 func TestWebServesUntilStopped(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	cmd := exec.Command(acpBin, "web", "--port", "0", "--no-open", "--print-url")
+	cmd.Env = f.Environ()
 	cmd.Dir = f.Base
 	stdout, _ := cmd.StdoutPipe()
 	if err := cmd.Start(); err != nil {
@@ -67,8 +68,9 @@ func TestWebServesUntilStopped(t *testing.T) {
 }
 
 func TestWebRefusesABusyPort(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	cmd := exec.Command(acpBin, "web", "--port", "0", "--no-open", "--print-url")
+	cmd.Env = f.Environ()
 	cmd.Dir = f.Base
 	stdout, _ := cmd.StdoutPipe()
 	cmd.Start()
@@ -88,8 +90,9 @@ func TestWebRefusesABusyPort(t *testing.T) {
 }
 
 func TestWebExitsWithParent(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	cmd := exec.Command(acpBin, "web", "--port", "0", "--no-open", "--print-url", "--exit-with-parent")
+	cmd.Env = f.Environ()
 	cmd.Dir = f.Base
 	stdin, _ := cmd.StdinPipe()
 	stdout, _ := cmd.StdoutPipe()
@@ -123,8 +126,9 @@ func TestWebExitsWithParent(t *testing.T) {
 }
 
 func TestWebIgnoresStdinWithoutExitWithParent(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	cmd := exec.Command(acpBin, "web", "--port", "0", "--no-open", "--print-url")
+	cmd.Env = f.Environ()
 	cmd.Dir = f.Base
 	cmd.Stdin = strings.NewReader("") // EOF at once
 	stdout, _ := cmd.StdoutPipe()

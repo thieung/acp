@@ -109,7 +109,7 @@ func GlobalSync(root *Root, check bool) (*Log, error) {
 			default:
 				if !check {
 					if lstatIsLink(dest) {
-						os.Remove(dest)
+						_ = os.Remove(dest) // the Symlink below reports a link that is still there
 					}
 					if err := os.MkdirAll(h.Folder, 0o755); err != nil {
 						log.Issue("%v", err)

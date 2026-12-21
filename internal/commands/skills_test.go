@@ -12,7 +12,7 @@ import (
 )
 
 func TestSkillsSetPreviewsThenApplies(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	mustOK(t, acp(t, f, "", "sync", "--all"))
 	f.Write(filepath.Join(f.CP, "skills/extra/SKILL.md"), "---\nname: extra\n---\n")
 	manifest := filepath.Join(f.CP, "projects/demo.json")
@@ -66,7 +66,7 @@ func TestSkillsSetPreviewsThenApplies(t *testing.T) {
 }
 
 func TestSkillsSetPresetSelectsAListThenAll(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	mustOK(t, acp(t, f, "", "sync", "--all"))
 	manifest := filepath.Join(f.CP, "projects/demo.json")
 	ak := func() map[string]any { return readMap(t, manifest)["agentkit"].(map[string]any) }
@@ -111,7 +111,7 @@ func TestSkillsSetPresetSelectsAListThenAll(t *testing.T) {
 }
 
 func TestSkillsSetPresetNeedsAgentKitAndAKnownName(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bare := filepath.Join(f.Base, "bare")
 	os.MkdirAll(bare, 0o755)
 	f.Manifest("bare", `{"id": "bare", "skills": []}`)
@@ -126,7 +126,7 @@ func TestSkillsSetPresetNeedsAgentKitAndAKnownName(t *testing.T) {
 }
 
 func TestSkillsSetRejectsUnknownSkillsAndRuntimes(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	for _, args := range [][]string{
 		{"skills", "set", "demo", "--add", "nope"},
 		{"skills", "set", "demo", "--add", "herdr", "--runtimes", "vim"},
@@ -140,7 +140,7 @@ func TestSkillsSetRejectsUnknownSkillsAndRuntimes(t *testing.T) {
 }
 
 func TestSkillsListShowsCatalogs(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	code, data := acpJSON(t, f, "skills", "list", "demo")
 	if code != 0 {
 		t.Fatalf("exit %d %v", code, data)
@@ -156,7 +156,7 @@ func TestSkillsListShowsCatalogs(t *testing.T) {
 }
 
 func TestKitAddPreviewsThenInstalls(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bare := filepath.Join(f.Base, "bare")
 	os.MkdirAll(bare, 0o755)
 	f.Manifest("bare", `{"id": "bare", "skills": []}`)

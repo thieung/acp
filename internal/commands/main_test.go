@@ -27,9 +27,37 @@ func TestMain(m *testing.M) {
 		fmt.Printf("build acp: %v\n%s", err, out)
 		os.Exit(1)
 	}
+	if err := sandboxEnv(filepath.Join(dir, "sandbox")); err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
+}
+
+// sandboxEnv points the test process's own home, config and acp variables at an empty folder.
+// Parallel tests keep their fixture's variables off the process (testkit.NewParallel), so anything
+// that still reads one in-process, or a child that misses one, finds the sandbox and never the real
+// home of whoever runs the tests.
+func sandboxEnv(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for k, v := range map[string]string{"HOME": dir, "XDG_CONFIG_HOME": filepath.Join(dir, "xdg"),
+		"ACP_ROOT": filepath.Join(dir, "no-root"), "GIT_CONFIG_GLOBAL": filepath.Join(dir, "gitconfig"),
+		"GIT_CONFIG_NOSYSTEM": "1"} {
+		if err := os.Setenv(k, v); err != nil {
+			return err
+		}
+	}
+	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "PI_CODING_AGENT_DIR", "OMP_HOME", "ACP_BIN",
+		"ACP_AK", "ACP_CLAUDE", "ACP_CODEX", "AK_INSTALL_DIR", "ACP_LANG"} {
+		if err := os.Unsetenv(k); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type result struct {
@@ -40,19 +68,20 @@ type result struct {
 // acp runs the binary from the fixture's base folder (outside every repo) with stdin.
 func acp(t *testing.T, f *testkit.Fixture, stdin string, args ...string) result {
 	t.Helper()
-	return acpIn(t, f.Base, stdin, args...)
+	return acpIn(t, f, f.Base, stdin, args...)
 }
 
-func acpIn(t *testing.T, dir, stdin string, args ...string) result {
+func acpIn(t *testing.T, f *testkit.Fixture, dir, stdin string, args ...string) result {
 	t.Helper()
-	return runBin(t, acpBin, dir, stdin, args...)
+	return runBin(t, f, acpBin, dir, stdin, args...)
 }
 
-// runBin runs one acp binary from dir with stdin.
-func runBin(t *testing.T, bin, dir, stdin string, args ...string) result {
+// runBin runs one acp binary from dir with stdin, in the fixture's environment.
+func runBin(t *testing.T, f *testkit.Fixture, bin, dir, stdin string, args ...string) result {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
+	cmd.Env = f.Environ()
 	cmd.Stdin = bytes.NewBufferString(stdin)
 	var out, errw bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errw
@@ -118,7 +147,7 @@ func readMap(t *testing.T, path string) map[string]any {
 // it: the child's TMPDIR is moved into the fixture.
 func installableBinary(t *testing.T, f *testkit.Fixture, dir string) string {
 	t.Helper()
-	t.Setenv("TMPDIR", filepath.Join(f.Base, "tmp"))
+	f.Setenv("TMPDIR", filepath.Join(f.Base, "tmp"))
 	os.MkdirAll(filepath.Join(f.Base, "tmp"), 0o755)
 	data, err := os.ReadFile(acpBin)
 	if err != nil {
@@ -130,7 +159,7 @@ func installableBinary(t *testing.T, f *testkit.Fixture, dir string) string {
 		t.Fatal(err)
 	}
 	os.Chmod(path, 0o755)
-	t.Setenv("ACP_BIN", path)
+	f.Setenv("ACP_BIN", path)
 	return path
 }
 
@@ -141,6 +170,28 @@ func installedAcp(t *testing.T, f *testkit.Fixture, dir string) (string, func(st
 	bin := installableBinary(t, f, dir)
 	return bin, func(stdin string, args ...string) result {
 		t.Helper()
-		return runBin(t, bin, f.Base, stdin, args...)
+		return runBin(t, f, bin, f.Base, stdin, args...)
 	}
+}
+
+// A parallel test's own process sees the sandbox, never a real home, while the commands it runs see
+// the fixture's home.
+func TestParallelFixtureKeepsItsHomeOffTheProcess(t *testing.T) {
+	f := testkit.NewParallel(t)
+	if home := os.Getenv("HOME"); filepath.Base(home) != "sandbox" {
+		t.Fatalf("the test process has HOME=%s, want the sandbox from TestMain", home)
+	}
+	r := mustOK(t, runSh(t, f, `printf %s "$HOME"`))
+	if r.stdout != f.Home {
+		t.Fatalf("a child sees HOME=%q, want the fixture's %q", r.stdout, f.Home)
+	}
+}
+
+func runSh(t *testing.T, f *testkit.Fixture, script string) result {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return runBin(t, f, sh, f.Base, "", "-c", script)
 }

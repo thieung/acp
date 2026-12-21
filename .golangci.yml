@@ -1,0 +1,43 @@
+# golangci-lint v2. scripts/verify.sh runs it when it is installed; run it yourself with
+#   golangci-lint run ./...
+version: "2"
+
+linters:
+  # errcheck, govet, ineffassign, staticcheck and unused.
+  default: standard
+  settings:
+    errcheck:
+      exclude-functions:
+        # Terminal and HTTP output: a reader that went away leaves nothing to report to.
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+        - (net/http.ResponseWriter).Write
+        # Closing a file or body that was only read cannot lose data. A write path returns
+        # Close's error itself (see copyFile in internal/core/mirror.go and WriteJSON).
+        - (*os.File).Close
+        - (io.Closer).Close
+    staticcheck:
+      checks:
+        - all
+        # The defaults golangci-lint leaves out (package comments, naming).
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        # De Morgan rewrites: `!(a && b)` often reads like the rule it states.
+        - -QF1001
+  exclusions:
+    rules:
+      # Unchecked errors in tests: 170-odd sites on adoption, mostly setup and cleanup. Production
+      # code and internal/testkit are checked. Shrink this by checking errors in a test file as you
+      # touch it, then drop the rule.
+      - path: _test\.go
+        linters:
+          - errcheck
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

@@ -58,7 +58,7 @@ func cmdWeb(e *Env, a *Args) (int, error) {
 		ctx, cancel = context.WithCancel(ctx)
 		defer cancel()
 		go func() {
-			io.Copy(io.Discard, e.Stdin)
+			_, _ = io.Copy(io.Discard, e.Stdin) // EOF and a read error both mean the parent is gone
 			cancel()
 		}()
 	}
@@ -73,7 +73,8 @@ func cmdWeb(e *Env, a *Args) (int, error) {
 	stop() // a second Ctrl-C stops acp at once
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	hs.Shutdown(shutdown)
+	// A timeout leaves connections open; srv.Wait below still lets a running change finish.
+	_ = hs.Shutdown(shutdown)
 	if srv.Running() {
 		fmt.Fprintf(e.Errw, "acp web: waiting for a running change to finish\n")
 	}
@@ -93,7 +94,7 @@ func openBrowser(url string) {
 	if path, err := exec.LookPath(name); err == nil {
 		cmd := exec.Command(path, url)
 		if cmd.Start() == nil {
-			go cmd.Wait()
+			go func() { _ = cmd.Wait() }() // reaps the opener; the browser reports its own errors
 		}
 	}
 }

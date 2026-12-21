@@ -11,7 +11,7 @@ import (
 )
 
 func TestActivityCountsSessionsPerMainCheckout(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	app := filepath.Join(f.Home, "code/app")
 	os.MkdirAll(app, 0o755)
 	f.Git(app, "init", "-q")
@@ -58,7 +58,7 @@ func TestActivityCountsSessionsPerMainCheckout(t *testing.T) {
 }
 
 func TestActivityNamesIdleFleetProjects(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	code, data := acpJSON(t, f, "activity")
 	if code != 0 || len(data["idle"].([]any)) != 1 || data["idle"].([]any)[0] != "demo" {
 		t.Fatalf("exit %d idle %v", code, data["idle"])

@@ -321,7 +321,7 @@ func clone(m map[string]string) map[string]string {
 // checkout reports what a dry-run link pass and git status say about one checkout.
 func checkout(ctx context.Context, c *collector, eng *core.Engine, p *core.Project, main, dir string) {
 	log := core.NewLog("")
-	eng.SyncCheckout(p, main, dir, log, core.LinkOpts{Dry: true})
+	_ = eng.SyncCheckout(p, main, dir, log, core.LinkOpts{Dry: true}) // a stop is an issue in log
 	isMain := dir == main
 	seen := map[string]bool{}
 	conflict := false

@@ -9,7 +9,7 @@ import (
 )
 
 func TestGlobalLinksAndPrunes(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	f.Write(filepath.Join(f.CP, "global-skills.json"), `{"skills": [{"name": "herdr", "runtimes": ["claude"]}]}`)
 	stale := filepath.Join(f.Home, ".codex/skills/herdr")
 	f.Symlink(filepath.Join(f.CP, "skills/herdr"), stale)
@@ -27,7 +27,7 @@ func TestGlobalLinksAndPrunes(t *testing.T) {
 }
 
 func TestGlobalLeavesForeignEntriesAlone(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	f.Write(filepath.Join(f.CP, "global-skills.json"), `{"skills": [{"name": "herdr", "runtimes": ["claude"]},
   {"name": "gone", "runtimes": ["claude"]}]}`)
 	own := filepath.Join(f.Home, ".claude/skills/herdr/SKILL.md")
@@ -43,9 +43,9 @@ func TestGlobalLeavesForeignEntriesAlone(t *testing.T) {
 }
 
 func TestGlobalWithASharedPiHomeIsStable(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	shared := filepath.Join(f.Home, ".shared-agent")
-	t.Setenv("PI_CODING_AGENT_DIR", shared)
+	f.Setenv("PI_CODING_AGENT_DIR", shared)
 	f.Write(filepath.Join(f.CP, "skills/omp-only/SKILL.md"), "---\nname: omp-only\n---\n")
 	f.Write(filepath.Join(f.CP, "global-skills.json"), `{"skills": [{"name": "herdr", "runtimes": ["pi"]},
   {"name": "omp-only", "runtimes": ["omp"]}]}`)

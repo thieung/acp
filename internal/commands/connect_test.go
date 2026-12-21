@@ -57,7 +57,7 @@ func noCalls(t *testing.T, f *testkit.Fixture, when string) {
 }
 
 func TestConnectRegistersAcpMCPWithEachAgent(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bin := installableBinary(t, f, filepath.Join(f.Base, "app"))
 	c := connect(t, f)
 	if c.code != 0 || strings.Join(c.changes, "\n") != "+ claude: register acp mcp as "+bin+" mcp\n+ codex: register acp mcp as "+bin+" mcp" {
@@ -96,7 +96,7 @@ func TestConnectRegistersAcpMCPWithEachAgent(t *testing.T) {
 }
 
 func TestConnectReplacesAStaleEntry(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bin := installableBinary(t, f, filepath.Join(f.Base, "app"))
 	f.Write(filepath.Join(f.Home, ".claude.json"),
 		`{"mcpServers": {"acp": {"type": "stdio", "command": "/old/acp", "args": ["mcp"], "env": {}}}}`)
@@ -121,7 +121,7 @@ func TestConnectReplacesAStaleEntry(t *testing.T) {
 }
 
 func TestConnectIgnoresAProjectScopeEntry(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bin := installableBinary(t, f, filepath.Join(f.Base, "app"))
 	f.Write(filepath.Join(f.Home, ".claude.json"),
 		`{"projects": {"/work": {"mcpServers": {"acp": {"command": "`+bin+`", "args": ["mcp"]}}}}}`)
@@ -132,10 +132,10 @@ func TestConnectIgnoresAProjectScopeEntry(t *testing.T) {
 }
 
 func TestConnectGoesOnWithoutAnAgent(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bin := installableBinary(t, f, filepath.Join(f.Base, "app"))
 	// Set but not executable: acp must not fall back to a claude on PATH.
-	t.Setenv("ACP_CLAUDE", filepath.Join(f.Base, "nowhere/claude"))
+	f.Setenv("ACP_CLAUDE", filepath.Join(f.Base, "nowhere/claude"))
 	c := connect(t, f, "--apply")
 	if c.code != 0 || strings.Join(c.issues, "\n") != "claude: not installed" || c.states["claude"] != "not installed" ||
 		c.clis["claude"] != nil || c.states["codex"] != "ok" {
@@ -147,7 +147,7 @@ func TestConnectGoesOnWithoutAnAgent(t *testing.T) {
 
 	// A CLI whose interpreter is missing exits 127.
 	f.Executable(filepath.Join(f.Base, "broken/claude"), "#!/bin/sh\nexit 127\n")
-	t.Setenv("ACP_CLAUDE", filepath.Join(f.Base, "broken/claude"))
+	f.Setenv("ACP_CLAUDE", filepath.Join(f.Base, "broken/claude"))
 	c = connect(t, f, "--apply")
 	if c.code != 1 || strings.Join(c.issues, "\n") != "claude is installed but cannot run (missing node?)" || c.states["codex"] != "ok" {
 		t.Fatalf("broken claude: %d %q %v", c.code, c.issues, c.states)
@@ -155,7 +155,7 @@ func TestConnectGoesOnWithoutAnAgent(t *testing.T) {
 }
 
 func TestConnectNeverShowsOtherServersSecrets(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	installableBinary(t, f, filepath.Join(f.Base, "app"))
 	f.Write(filepath.Join(f.Home, ".claude.json"), `{"mcpServers": {"tools": {"type": "stdio", "command": "/opt/tools",
   "args": ["--token-arg", "argsecret-1"], "env": {"TOKEN": "envsecret-1"}}},
@@ -185,7 +185,7 @@ func TestConnectNeverShowsOtherServersSecrets(t *testing.T) {
 }
 
 func TestConnectRefusesAPathThatVanishes(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	// No ACP_BIN: the test binary lives in a temporary folder.
 	c := connect(t, f, "--apply")
 	if c.code != 1 || !strings.Contains(c.stdout, "temporary") {
@@ -198,10 +198,11 @@ func TestConnectRefusesAPathThatVanishes(t *testing.T) {
 }
 
 func TestConnectFindsClaudesLocalInstall(t *testing.T) {
+	// Not parallel: agentCLIs[i].find runs in-process and reads PATH and HOME.
 	f := testkit.New(t)
-	t.Setenv("ACP_CLAUDE", "")
-	t.Setenv("ACP_CODEX", "")
-	t.Setenv("PATH", filepath.Join(f.Base, "empty"))
+	f.Setenv("ACP_CLAUDE", "")
+	f.Setenv("ACP_CODEX", "")
+	f.Setenv("PATH", filepath.Join(f.Base, "empty"))
 	local := filepath.Join(f.Home, ".claude/local/claude")
 	f.Executable(local, testkit.FakeClaude)
 	f.Executable(filepath.Join(f.Home, ".claude/local/codex"), testkit.FakeCodex)

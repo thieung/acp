@@ -10,7 +10,7 @@ import (
 )
 
 func TestAddRegistersTheMainCheckoutFromAWorktree(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	os.Remove(filepath.Join(f.CP, "projects/demo.json"))
 	f.Overlay(map[string]string{})
 	mustOK(t, acp(t, f, "", "add", f.WT, "--id", "fresh", "--no-sync"))
@@ -28,7 +28,7 @@ func TestAddRegistersTheMainCheckoutFromAWorktree(t *testing.T) {
 }
 
 func TestAddDryRunAndSync(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	other, _ := addProject(t, f, "other")
 	os.Remove(filepath.Join(f.CP, "projects/other.json"))
 	f.Overlay(map[string]string{"demo": f.Repo})
@@ -43,7 +43,7 @@ func TestAddDryRunAndSync(t *testing.T) {
 }
 
 func TestAddRejectsUnsafePathsAndIds(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	for _, args := range [][]string{
 		{"add", f.Repo, "--id", "../x"},
 		{"add", "/"},
@@ -61,7 +61,7 @@ func TestAddRejectsUnsafePathsAndIds(t *testing.T) {
 }
 
 func TestRemoveIsADryRunUntilYes(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	mustOK(t, acp(t, f, "", "sync", "--all"))
 	r := mustOK(t, acp(t, f, "", "remove", "demo"))
 	if !strings.Contains(r.stdout, "dry run: pass --yes to remove") || !f.Exists(filepath.Join(f.CP, "projects/demo.json")) {
@@ -87,7 +87,7 @@ func TestRemoveIsADryRunUntilYes(t *testing.T) {
 }
 
 func TestRemoveOfANestedFolderLeavesTheParentWorktreesAlone(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	mustOK(t, acp(t, f, "", "sync", "--all"))
 	nested := filepath.Join(f.Repo, "tools/maintainer")
 	f.Symlink(filepath.Join(f.CP, "skills/herdr"), filepath.Join(nested, ".agents/skills/herdr"))
@@ -102,7 +102,7 @@ func TestRemoveOfANestedFolderLeavesTheParentWorktreesAlone(t *testing.T) {
 }
 
 func TestRemoveRejectsBadIdsAndKeepsSharedRepos(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	if r := acp(t, f, "", "remove", "../x", "--yes"); r.code == 0 {
 		t.Fatal("remove ../x was accepted")
 	}

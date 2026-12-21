@@ -24,13 +24,13 @@ echo installed > "$AK_INSTALL_DIR/ran"
 func installerEnv(t *testing.T, f *testkit.Fixture) (bindir, script string) {
 	bindir, script = filepath.Join(f.Base, "akbin"), filepath.Join(f.Base, "install.sh")
 	f.Write(script, fakeInstaller)
-	t.Setenv("ACP_INSTALLER_URL", "file://"+script)
-	t.Setenv("AK_INSTALL_DIR", bindir)
+	f.Setenv("ACP_INSTALLER_URL", "file://"+script)
+	f.Setenv("AK_INSTALL_DIR", bindir)
 	return bindir, script
 }
 
 func TestInstallAkRunsTheDownloadedInstaller(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bindir, _ := installerEnv(t, f)
 	code, plan := acpJSON(t, f, "setup", "install-ak")
 	if code != 0 || plan["applied"] != false {
@@ -52,9 +52,9 @@ func TestInstallAkRunsTheDownloadedInstaller(t *testing.T) {
 }
 
 func TestInstallAkChecksTheExpectedSha256(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bindir, script := installerEnv(t, f)
-	t.Setenv("ACP_INSTALLER_SHA256", strings.Repeat("0", 64))
+	f.Setenv("ACP_INSTALLER_SHA256", strings.Repeat("0", 64))
 	if code, data := acpJSON(t, f, "setup", "install-ak", "--apply"); code != 1 || !strings.Contains(data["error"].(string), "sha256") {
 		t.Fatalf("wrong sha256: %d %v", code, data)
 	}
@@ -62,16 +62,16 @@ func TestInstallAkChecksTheExpectedSha256(t *testing.T) {
 		t.Fatal("the installer ran despite a sha256 mismatch")
 	}
 	sum := sha256.Sum256([]byte(f.Read(script)))
-	t.Setenv("ACP_INSTALLER_SHA256", hex.EncodeToString(sum[:]))
+	f.Setenv("ACP_INSTALLER_SHA256", hex.EncodeToString(sum[:]))
 	if code, data := acpJSON(t, f, "setup", "install-ak", "--apply"); code != 0 {
 		t.Fatalf("matching sha256: %d %v", code, data)
 	}
 }
 
 func TestInstallAkRejectsPlainHTTP(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bindir, _ := installerEnv(t, f)
-	t.Setenv("ACP_INSTALLER_URL", "http://example.invalid/install.sh")
+	f.Setenv("ACP_INSTALLER_URL", "http://example.invalid/install.sh")
 	if r := acp(t, f, "", "setup", "install-ak", "--apply"); r.code != 1 || !strings.Contains(r.stderr, "https") {
 		t.Fatalf("http: %d %q", r.code, r.stderr)
 	}
@@ -81,7 +81,7 @@ func TestInstallAkRejectsPlainHTTP(t *testing.T) {
 }
 
 func TestSetupCheckReportsAkLoginAndDoctor(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	ak := filepath.Join(f.Base, "bin/ak-setup")
 	f.Executable(ak, `#!/bin/sh
 case "$1" in
@@ -90,7 +90,7 @@ case "$1" in
   doctor) echo '{"data": {"healthy": true}}' ;;
 esac
 `)
-	t.Setenv("ACP_AK", ak)
+	f.Setenv("ACP_AK", ak)
 	code, data := acpJSON(t, f, "setup")
 	if code != 0 {
 		t.Fatalf("exit %d %v", code, data)
@@ -99,9 +99,9 @@ esac
 		data["login"].(map[string]any)["method"] != "device" || data["channel"] != "beta" {
 		t.Fatalf("data %v", data)
 	}
-	t.Setenv("ACP_AK", filepath.Join(f.Base, "missing"))
-	t.Setenv("PATH", "/usr/bin:/bin")
-	t.Setenv("AK_INSTALL_DIR", filepath.Join(f.Base, "nowhere"))
+	f.Setenv("ACP_AK", filepath.Join(f.Base, "missing"))
+	f.Setenv("PATH", "/usr/bin:/bin")
+	f.Setenv("AK_INSTALL_DIR", filepath.Join(f.Base, "nowhere"))
 	r := acp(t, f, "", "setup")
 	if r.code != 1 || !strings.Contains(r.stdout, "not installed") {
 		t.Fatalf("missing ak: %d\n%s%s", r.code, r.stdout, r.stderr)
@@ -109,7 +109,7 @@ esac
 }
 
 func TestSetupLoginNeedsATerminal(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	r := acp(t, f, "", "setup", "login")
 	if r.code != 1 || !strings.Contains(r.stderr, "ak onboard") || !strings.Contains(r.stderr, "--api-key-stdin") {
 		t.Fatalf("login without a terminal: %d %q", r.code, r.stderr)
@@ -120,7 +120,7 @@ func TestSetupLoginNeedsATerminal(t *testing.T) {
 const fakeKey = "ak_live_FAKEKEY0000000000"
 
 func TestLoginWithAPIKeyFromStdin(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	r := acp(t, f, fakeKey+"\n", "setup", "login", "--api-key-stdin", "--json")
 	if r.code != 0 {
 		t.Fatalf("exit %d\n%s%s", r.code, r.stdout, r.stderr)
@@ -149,7 +149,7 @@ func TestLoginWithAPIKeyFromStdin(t *testing.T) {
 }
 
 func TestLoginBadKeyFailsWithoutEchoingIt(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	key := "ak_live_badFAKEKEY000000000"
 	for _, args := range [][]string{{"--json"}, nil} {
 		r := acp(t, f, key, append([]string{"setup", "login", "--api-key-stdin"}, args...)...)
@@ -171,7 +171,7 @@ func TestLoginBadKeyFailsWithoutEchoingIt(t *testing.T) {
 }
 
 func TestLoginRejectsEmptyAndHugeKey(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	for name, key := range map[string]string{"empty": " \n", "huge": "ak_live_" + strings.Repeat("A", 4096),
 		"two words": "ak_live_FAKE KEY0000000000"} {
 		if r := acp(t, f, key, "setup", "login", "--api-key-stdin", "--json"); r.code != 2 {
@@ -184,7 +184,7 @@ func TestLoginRejectsEmptyAndHugeKey(t *testing.T) {
 }
 
 func TestAPIKeyStdinOnlyForLogin(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	for _, args := range [][]string{{"setup", "--api-key-stdin"}, {"setup", "install-ak", "--api-key-stdin"}} {
 		if r := acp(t, f, fakeKey, args...); r.code != 2 || !strings.Contains(r.stderr, "only with `acp setup login`") {
 			t.Errorf("%v: exit %d %q", args, r.code, r.stderr)
@@ -246,11 +246,11 @@ func realPath(t *testing.T, p string) string {
 }
 
 func TestLinkCLIPreviewsThenLinksThisBinary(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bin, run := installedAcp(t, f, filepath.Join(f.Base, "app"))
 	self := realPath(t, bin)
 	// link-cli links the binary running it, never ACP_BIN.
-	t.Setenv("ACP_BIN", filepath.Join(f.Base, "elsewhere/acp"))
+	f.Setenv("ACP_BIN", filepath.Join(f.Base, "elsewhere/acp"))
 	dest := filepath.Join(f.Home, ".local/bin/acp")
 	r := run("", "setup", "link-cli", "--json")
 	if r.code != 0 {
@@ -276,7 +276,7 @@ func TestLinkCLIPreviewsThenLinksThisBinary(t *testing.T) {
 }
 
 func TestLinkCLIReplacesOnlyAnotherAcp(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bin, run := installedAcp(t, f, filepath.Join(f.Base, "app"))
 	self := realPath(t, bin)
 	dest := filepath.Join(f.Home, ".local/bin/acp")
@@ -313,7 +313,7 @@ func TestLinkCLIReplacesOnlyAnotherAcp(t *testing.T) {
 }
 
 func TestLinkCLIBacksUpACurlInstalledAcp(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bin, run := installedAcp(t, f, filepath.Join(f.Base, "app"))
 	dest := filepath.Join(f.Home, ".local/bin/acp")
 	old := "#!/bin/sh\n# " + BinaryMarker + " v0.1.0\n"
@@ -341,7 +341,7 @@ func TestLinkCLIBacksUpACurlInstalledAcp(t *testing.T) {
 }
 
 func TestLinkCLIRefusesWhatIsNotAcp(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	_, run := installedAcp(t, f, filepath.Join(f.Base, "app"))
 	dest := filepath.Join(f.Home, ".local/bin/acp")
 	f.Executable(dest, "#!/bin/sh\necho my own acp\n")
@@ -363,7 +363,7 @@ func TestLinkCLIRefusesWhatIsNotAcp(t *testing.T) {
 }
 
 func TestLinkCLIRefusesATemporaryBuild(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	r := acp(t, f, "", "setup", "link-cli", "--apply")
 	if r.code != 1 || !strings.Contains(r.stderr, "temporary") {
 		t.Fatalf("temporary build: %d %q", r.code, r.stderr)
@@ -384,12 +384,12 @@ case "$1" in
   --install) echo "xcode-select: note: install requested" ;;
 esac
 `)
-	t.Setenv("ACP_XCODE_SELECT", path)
+	f.Setenv("ACP_XCODE_SELECT", path)
 	return filepath.Join(f.Base, ".xcode-calls")
 }
 
 func TestSetupCheckReportsCLIAndCLT(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bin, run := installedAcp(t, f, filepath.Join(f.Base, "app"))
 	fakeXcodeSelect(t, f)
 	data := func() map[string]any {
@@ -422,7 +422,7 @@ func TestSetupCheckReportsCLIAndCLT(t *testing.T) {
 }
 
 func TestInstallCLTOpensApplesInstallerOnlyOnApply(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	calls := fakeXcodeSelect(t, f)
 	if runtime.GOOS != "darwin" {
 		if r := acp(t, f, "", "setup", "install-clt", "--apply"); r.code != 1 || !strings.Contains(r.stderr, "macOS") {

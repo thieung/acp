@@ -55,7 +55,8 @@ func cmdLink(e *Env, a *Args) (int, error) {
 		defer lock.Release()
 	}
 	log := core.NewLog(p.ID + "  " + here)
-	core.NewEngine(root).SyncCheckout(p, main, here, log, core.LinkOpts{Dry: check, Adopt: a.Bool("adopt")})
+	// A run that stops has already put its reason in log as an issue.
+	_ = core.NewEngine(root).SyncCheckout(p, main, here, log, core.LinkOpts{Dry: check, Adopt: a.Bool("adopt")})
 	e.PrintLog(log, true)
 	if check && (len(log.Changes) > 0 || len(log.Issues) > 0) {
 		return 1, nil

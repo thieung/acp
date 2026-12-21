@@ -115,6 +115,17 @@
   release), keep `gh release download` as an option and stop naming `v0.2.0-beta.1`. README gains
   Prerequisites, a Quickstart, a Linux/VPS note (headless `ak login --license-key`, an SSH tunnel
   for `acp web`), Uninstall and License sections.
+- `acp link` and `acp sync` report errors they used to drop. When the link ledger cannot record
+  a link, the run stops with an issue instead of making a link a later unlink would not find.
+  When `ak` fails and putting back a link it needed moved fails too, the run names that link.
+  When linking over a real folder fails and its copy cannot be moved back, the run says where the
+  copy is. The dashboard's hooks panel answers 502 instead of an empty list when the envelope
+  does not decode.
+- Development: `scripts/verify.sh` runs `shellcheck` and `golangci-lint` 2 (`.golangci.yml`)
+  first, each skipped with a note when it is missing. The `internal/commands` tests run in
+  parallel (`testkit.NewParallel`), about 30 s instead of 95 s. Reading an undeclared flag in a
+  command handler panics, and a test checks every handler's flag names from the source.
+  `AGENTS.md` (also `CLAUDE.md`) gives coding agents the commands and the rules no check enforces.
 
 ## 0.2.0-beta.1 — 2026-11-04
 
