@@ -56,14 +56,59 @@ type Args struct {
 	given map[string]bool
 }
 
-func (a *Args) Bool(name string) bool     { return a.bools[name] }
-func (a *Args) Str(name string) string    { return a.strs[name] }
-func (a *Args) List(name string) []string { return a.lists[name] }
-func (a *Args) Given(name string) bool    { return a.given[name] }
+// The accessors panic on a name the command does not declare, or declares as another kind of
+// argument. Without that a misspelled name reads as false or "", and a misspelled --dry-run or
+// --check would run the change instead of its preview. Every handler runs in the integration tests,
+// so a typo fails go test; hookLink recovers, so a session hook still never fails.
+func (a *Args) Bool(name string) bool     { a.declared(name, "Bool"); return a.bools[name] }
+func (a *Args) Str(name string) string    { a.declared(name, "Str"); return a.strs[name] }
+func (a *Args) List(name string) []string { a.declared(name, "List"); return a.lists[name] }
+func (a *Args) Given(name string) bool    { a.declared(name, "Given"); return a.given[name] }
 
 func (a *Args) Int(name string) int {
+	a.declared(name, "Int")
 	n, _ := strconv.Atoi(a.strs[name])
 	return n
+}
+
+// declared panics unless the command has a flag or positional called name that the accessor
+// (Bool, Str, List, Given or Int) can read.
+func (a *Args) declared(name, accessor string) {
+	if a.cmd == nil {
+		panic(fmt.Sprintf("acp: Args.%s(%q) before a command was parsed", accessor, name))
+	}
+	for _, f := range append([]flagSpec{jsonFlag}, a.cmd.flags...) {
+		if f.name != name {
+			continue
+		}
+		ok := false
+		switch accessor {
+		case "Bool":
+			ok = f.kind == boolFlag
+		case "Str":
+			ok = f.kind == strFlag || f.kind == intFlag
+		case "Int":
+			ok = f.kind == intFlag
+		case "List":
+			ok = f.kind == listFlag
+		case "Given":
+			ok = f.kind != boolFlag
+		}
+		if !ok {
+			panic(fmt.Sprintf("acp: Args.%s(%q): --%s of acp %s is not that kind of flag", accessor, name, name, a.cmd.name))
+		}
+		return
+	}
+	for _, p := range a.cmd.pos {
+		if p.name != name {
+			continue
+		}
+		if (accessor == "Str" && !p.many) || (accessor == "List" && p.many) {
+			return
+		}
+		panic(fmt.Sprintf("acp: Args.%s(%q): positional %s of acp %s cannot be read that way", accessor, name, name, a.cmd.name))
+	}
+	panic(fmt.Sprintf("acp: Args.%s(%q): acp %s declares no flag or positional %q", accessor, name, a.cmd.name, name))
 }
 
 // Kind is the envelope kind: acp.<command>, plus the action for skills, kit, setup and hooks.
