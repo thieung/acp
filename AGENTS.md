@@ -9,8 +9,8 @@ this file is only what an agent needs to change the code safely.
 | Need | Command | Time |
 |---|---|---|
 | One test | `go test ./internal/<pkg> -run '<TestName>' -count=1` | 1-5s |
-| One package | `go test ./internal/<pkg>` | `commands` ~30s, `core` ~60s |
-| Lint | `golangci-lint run ./...` (v2, `.golangci.yml`) and `shellcheck install.sh scripts/*.sh scripts/lib/*.sh scripts/tests/*.sh .githooks/pre-push` | <5s |
+| One package | `go test ./internal/<pkg>` | `commands` ~35s, `core` ~75s (serial, in-process) |
+| Lint | `golangci-lint run ./...` (v2, `.golangci.yml`) and `shellcheck install.sh scripts/*.sh scripts/lib/*.sh scripts/tests/*.sh .githooks/pre-push` | <10s |
 | Full gate before you say done | `sh scripts/verify.sh --skip-linux --skip-desktop` | ~3 min |
 | Everything (what the pre-push hook runs) | `sh scripts/verify.sh` (needs Docker and Xcode tools) | ~6 min |
 
