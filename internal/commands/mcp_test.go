@@ -13,8 +13,9 @@ import (
 
 // TestMCPServesOnStdio talks to `acp mcp` like a client: stdin stays open until the answers arrive.
 func TestMCPServesOnStdio(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	cmd := exec.Command(acpBin, "mcp")
+	cmd.Env = f.Environ()
 	cmd.Dir = f.Base
 	stdin, _ := cmd.StdinPipe()
 	stdout, _ := cmd.StdoutPipe()

@@ -13,7 +13,7 @@ import (
 )
 
 func TestScanJSONAndText(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	code, data := acpJSON(t, f, "scan")
 	if code != 0 {
 		t.Fatalf("exit %d %v", code, data)
@@ -40,7 +40,7 @@ func TestScanJSONAndText(t *testing.T) {
 			t.Fatalf("%q missing from the English text:\n%s", want, r.stdout)
 		}
 	}
-	t.Setenv("ACP_LANG", "vi")
+	f.Setenv("ACP_LANG", "vi")
 	r = mustOK(t, acp(t, f, "", "scan", "--module", "projects"))
 	for _, want := range []string{"Dự án & Skill", "Worktree " + f.WT + " chưa được gắn skill", "xem trước: acp link " + f.WT + " --check"} {
 		if !strings.Contains(r.stdout, want) {
@@ -50,7 +50,7 @@ func TestScanJSONAndText(t *testing.T) {
 	if _, vi := acpJSON(t, f, "scan"); !sameCodes(data, vi) {
 		t.Fatalf("--json codes changed with ACP_LANG=vi")
 	}
-	t.Setenv("ACP_LANG", "")
+	f.Setenv("ACP_LANG", "")
 	if strings.Contains(r.stdout, "ak_") {
 		t.Fatalf("--module projects shows agentkit findings:\n%s", r.stdout)
 	}
@@ -60,7 +60,7 @@ func TestScanJSONAndText(t *testing.T) {
 }
 
 func TestExplain(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	code, data := acpJSON(t, f, "explain", "worktree_unlinked")
 	if code != 0 || data["title"] == "" || len(data["glossary"].([]any)) == 0 {
 		t.Fatalf("exit %d %v", code, data)
@@ -73,7 +73,8 @@ func TestExplain(t *testing.T) {
 	}
 	for _, env := range [][2]string{{"ACP_LANG", "vi"}, {"LANG", "vi_VN.UTF-8"}, {"LC_ALL", "vi_VN.UTF-8"}} {
 		t.Run(env[0], func(t *testing.T) {
-			t.Setenv(env[0], env[1])
+			f.Setenv(env[0], env[1])
+			defer f.Setenv(env[0], "") // the fixture leaves every language variable empty
 			r := mustOK(t, acp(t, f, "", "explain", "pin_missing"))
 			for _, want := range []string{"Chuyện gì", "Vì sao", "Nếu bỏ qua", "Nên làm gì", "Thuật ngữ", "kênh Beta"} {
 				if !strings.Contains(r.stdout, want) {
@@ -86,7 +87,7 @@ func TestExplain(t *testing.T) {
 			}
 		})
 	}
-	t.Setenv("LANG", "en_US.UTF-8")
+	f.Setenv("LANG", "en_US.UTF-8")
 	if r := mustOK(t, acp(t, f, "", "explain", "pin_missing")); !strings.Contains(r.stdout, "What happened") {
 		t.Fatalf("LANG=en_US is not English:\n%s", r.stdout)
 	}

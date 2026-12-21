@@ -26,7 +26,7 @@ func sessionStart(t *testing.T, path string) []string {
 }
 
 func TestHooksInstallIsIdempotentAndReversible(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bin := installableBinary(t, f, filepath.Join(f.Base, "bin"))
 	settings := filepath.Join(f.Home, ".claude/settings.json")
 	codex := filepath.Join(f.Home, ".codex/hooks.json")
@@ -63,7 +63,7 @@ func TestHooksInstallIsIdempotentAndReversible(t *testing.T) {
 }
 
 func TestHooksInstallReplacesOldFormsAndKeepsUserHooks(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bin := installableBinary(t, f, filepath.Join(f.Base, "bin"))
 	settings := filepath.Join(f.Home, ".claude/settings.json")
 	f.Write(settings, `{"hooks": {"SessionStart": [
@@ -86,7 +86,7 @@ func TestHooksInstallReplacesOldFormsAndKeepsUserHooks(t *testing.T) {
 }
 
 func TestHooksWriteThroughSymlinkedCCSSettings(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	installableBinary(t, f, filepath.Join(f.Base, "bin"))
 	shared := filepath.Join(f.Home, ".ccs/shared/settings.json")
 	f.Write(shared, `{}`)
@@ -105,7 +105,7 @@ func TestHooksWriteThroughSymlinkedCCSSettings(t *testing.T) {
 }
 
 func TestHooksQuoteAPathWithASpaceAndTheHookRuns(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bin := installableBinary(t, f, filepath.Join(f.Base, "my bin"))
 	settings := filepath.Join(f.Home, ".claude/settings.json")
 	f.Write(settings, `{}`)
@@ -115,6 +115,7 @@ func TestHooksQuoteAPathWithASpaceAndTheHookRuns(t *testing.T) {
 		t.Fatalf("command %q", got)
 	}
 	cmd := exec.Command("sh", "-c", got[0])
+	cmd.Env = f.Environ()
 	cmd.Stdin = strings.NewReader(`{"cwd": "` + f.WT + `"}`)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("hook command: %v\n%s", err, out)
@@ -125,9 +126,9 @@ func TestHooksQuoteAPathWithASpaceAndTheHookRuns(t *testing.T) {
 }
 
 func TestHooksRefuseATemporaryBinary(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	installableBinary(t, f, filepath.Join(f.Base, "bin"))
-	t.Setenv("ACP_BIN", filepath.Join(f.Base, "tmp/go-run/acp"))
+	f.Setenv("ACP_BIN", filepath.Join(f.Base, "tmp/go-run/acp"))
 	f.Executable(filepath.Join(f.Base, "tmp/go-run/acp"), "#!/bin/sh\n")
 	settings := filepath.Join(f.Home, ".claude/settings.json")
 	f.Write(settings, `{}`)
@@ -141,7 +142,7 @@ func TestHooksRefuseATemporaryBinary(t *testing.T) {
 }
 
 func TestHooksDryRunWritesNothing(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	installableBinary(t, f, filepath.Join(f.Base, "bin"))
 	settings := filepath.Join(f.Home, ".claude/settings.json")
 	f.Write(settings, `{}`)
@@ -152,7 +153,7 @@ func TestHooksDryRunWritesNothing(t *testing.T) {
 }
 
 func TestHooksRefuseANonExecutableBinary(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bin := installableBinary(t, f, filepath.Join(f.Base, "bin"))
 	os.Chmod(bin, 0o644)
 	f.Write(filepath.Join(f.Home, ".claude/settings.json"), `{}`)
@@ -162,13 +163,13 @@ func TestHooksRefuseANonExecutableBinary(t *testing.T) {
 }
 
 func TestHooksRecogniseTheirOwnCommandWhateverTheBinaryIsCalled(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	bin := installableBinary(t, f, filepath.Join(f.Base, "bin"))
 	renamed := filepath.Join(f.Base, "bin", "acp-go")
 	if err := os.Rename(bin, renamed); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ACP_BIN", renamed)
+	f.Setenv("ACP_BIN", renamed)
 	settings := filepath.Join(f.Home, ".claude/settings.json")
 	f.Write(settings, `{}`)
 	mustOK(t, acp(t, f, "", "hooks", "install"))
@@ -186,7 +187,7 @@ func TestHooksRecogniseTheirOwnCommandWhateverTheBinaryIsCalled(t *testing.T) {
 	// Later runs without ACP_BIN still know the hook: scan does not call it missing, install
 	// replaces it instead of adding a second one, and uninstall removes it.
 	mustOK(t, acp(t, f, "", "hooks", "install"))
-	t.Setenv("ACP_BIN", "")
+	f.Setenv("ACP_BIN", "")
 	if r := acp(t, f, "", "scan", "--json"); strings.Contains(r.stdout, "acp_hook_missing") {
 		t.Fatalf("scan calls the renamed hook missing:\n%s", r.stdout)
 	}
@@ -194,9 +195,9 @@ func TestHooksRecogniseTheirOwnCommandWhateverTheBinaryIsCalled(t *testing.T) {
 	if got := sessionStart(t, settings); len(got) != 1 {
 		t.Fatalf("install without ACP_BIN added a second hook: %q", got)
 	}
-	t.Setenv("ACP_BIN", renamed)
+	f.Setenv("ACP_BIN", renamed)
 	mustOK(t, acp(t, f, "", "hooks", "install"))
-	t.Setenv("ACP_BIN", "")
+	f.Setenv("ACP_BIN", "")
 	mustOK(t, acp(t, f, "", "hooks", "uninstall"))
 	if got := sessionStart(t, settings); len(got) != 0 {
 		t.Fatalf("after uninstall: %q", got)

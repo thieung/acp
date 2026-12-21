@@ -14,7 +14,7 @@ import (
 )
 
 func TestSyncAllInstallsLinksAndDoctorPasses(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	f.StoreLink()
 	out := mustOK(t, acp(t, f, "", "sync", "--all"))
 	if !strings.Contains(out.stdout, "demo") {
@@ -49,8 +49,8 @@ func TestSyncAllInstallsLinksAndDoctorPasses(t *testing.T) {
 }
 
 func TestSyncTheProjectYouAreIn(t *testing.T) {
-	f := testkit.New(t)
-	mustOK(t, acpIn(t, filepath.Join(f.WT, ".claude"), "", "sync", "--offline"))
+	f := testkit.NewParallel(t)
+	mustOK(t, acpIn(t, f, filepath.Join(f.WT, ".claude"), "", "sync", "--offline"))
 	if !f.IsLink(filepath.Join(f.WT, ".claude/skills/herdr")) {
 		t.Fatal("sync from a worktree did not sync its project")
 	}
@@ -61,7 +61,7 @@ func TestSyncTheProjectYouAreIn(t *testing.T) {
 }
 
 func TestSyncDryRunWritesNothing(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	r := mustOK(t, acp(t, f, "", "sync", "--all", "--dry-run"))
 	if !strings.Contains(r.stdout, "dry run: nothing was written") || !strings.Contains(r.stdout, "+ .claude/skills/herdr") {
 		t.Fatalf("stdout:\n%s", r.stdout)
@@ -72,10 +72,10 @@ func TestSyncDryRunWritesNothing(t *testing.T) {
 }
 
 func TestSyncWithoutAkReportsEachProjectAndKeepsGoing(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	store := f.StoreLink()
 	other, _ := addProject(t, f, "other")
-	t.Setenv("ACP_AK", filepath.Join(f.Base, "missing-ak"))
+	f.Setenv("ACP_AK", filepath.Join(f.Base, "missing-ak"))
 	r := acp(t, f, "", "sync", "--all")
 	if r.code != 1 || strings.Count(r.stdout, "ak is not installed") != 2 {
 		t.Fatalf("exit %d\n%s", r.code, r.stdout)
@@ -89,7 +89,7 @@ func TestSyncWithoutAkReportsEachProjectAndKeepsGoing(t *testing.T) {
 }
 
 func TestSyncUnknownProjectEnvelope(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	r := acp(t, f, "", "sync", "nope", "--json")
 	var env map[string]any
 	json.Unmarshal([]byte(r.stdout), &env)
@@ -99,7 +99,7 @@ func TestSyncUnknownProjectEnvelope(t *testing.T) {
 }
 
 func TestStatusJSONFields(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	mustOK(t, acp(t, f, "", "sync", "--all"))
 	f.Overlay(map[string]string{"demo": f.Repo, "ghost": "/nowhere"})
 	r := acp(t, f, "", "status", "--json")
@@ -154,17 +154,17 @@ func TestStatusJSONFields(t *testing.T) {
 // A declared plugin that is not installed keeps status and doctor red; `acp sync` installs it in
 // the main checkout through claude, links its rule, and then doctor passes.
 func TestSyncInstallsManifestPluginAndStatusFollows(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	f.Manifest("demo", `{"id": "demo", "skills": [{"name": "herdr", "runtimes": ["claude", "codex"]}],
   "agentkit": {"kit": "engineer", "channel": "beta", "targets": ["claude-code", "codex"], "skills": "all"},
   "plugins": [{"name": "pstack@cursor-plugins", "runtime": "claude", "version": "1.0.0", "rules": ["pstack-models"]}]}`)
 	f.Write(filepath.Join(f.CP, "rules/pstack-models.md"), "models")
 	// Without claude, sync installs AgentKit and links everything else, and says why the plugin is missing.
-	t.Setenv("ACP_CLAUDE", filepath.Join(f.Base, "bin/no-claude"))
+	f.Setenv("ACP_CLAUDE", filepath.Join(f.Base, "bin/no-claude"))
 	if r := acp(t, f, "", "sync", "--all"); r.code != 1 || !strings.Contains(r.stdout, "`claude` is not on PATH") {
 		t.Fatalf("sync without claude: %d\n%s", r.code, r.stdout)
 	}
-	t.Setenv("ACP_CLAUDE", f.Claude)
+	f.Setenv("ACP_CLAUDE", f.Claude)
 	if r := acp(t, f, "", "status"); r.code != 0 || strings.Contains(r.stdout, "✓") ||
 		!strings.Contains(r.stdout, "plugin pstack@cursor-plugins --scope project") {
 		t.Fatalf("status before the plugin sync: %d\n%s", r.code, r.stdout)
@@ -193,7 +193,7 @@ func TestSyncInstallsManifestPluginAndStatusFollows(t *testing.T) {
 
 // doctor reports a plugin rule missing behind a .claude/rules folder that is a foreign symlink.
 func TestDoctorReportsRuleMissingThroughLinkedParent(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	f.Manifest("demo", `{"id": "demo", "skills": [{"name": "herdr", "runtimes": ["claude", "codex"]}],
   "agentkit": {"kit": "engineer", "channel": "beta", "targets": ["claude-code", "codex"], "skills": "all"},
   "plugins": [{"name": "pstack@cursor-plugins", "runtime": "claude", "rules": ["pstack-models"]}]}`)
@@ -221,7 +221,7 @@ func TestDoctorReportsRuleMissingThroughLinkedParent(t *testing.T) {
 }
 
 func TestMalformedManifest(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	f.Write(filepath.Join(f.CP, "projects/demo.json"), "{bad")
 	r := acp(t, f, "", "status", "--json")
 	var env map[string]any
@@ -236,7 +236,7 @@ func TestMalformedManifest(t *testing.T) {
 }
 
 func TestHookLinksANewWorktreeFromStdinCwd(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	mustOK(t, acp(t, f, "", "sync", "--all"))
 	late := filepath.Join(f.Base, "late")
 	f.Git(f.Repo, "worktree", "add", "-q", "-b", "late", late)
@@ -256,7 +256,7 @@ func TestHookLinksANewWorktreeFromStdinCwd(t *testing.T) {
 }
 
 func TestLinkCheckReportsWithoutWriting(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	if r := acp(t, f, "", "link", f.WT, "--check"); r.code != 1 {
 		t.Fatalf("check before link: %d", r.code)
 	}
@@ -273,7 +273,7 @@ func TestLinkCheckReportsWithoutWriting(t *testing.T) {
 }
 
 func TestHookIsSilentOnBadInput(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	gone := filepath.Join(f.Base, "gone")
 	os.MkdirAll(gone, 0o755)
 	os.Remove(gone)
@@ -287,7 +287,7 @@ func TestHookIsSilentOnBadInput(t *testing.T) {
 }
 
 func TestUnlinkClearsWorktreeLinksOnly(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	mustOK(t, acp(t, f, "", "sync", "--all"))
 	r := mustOK(t, acp(t, f, "", "unlink", f.WT))
 	if !strings.Contains(r.stdout, "- .claude/skills/ak-cook") {
@@ -299,6 +299,7 @@ func TestUnlinkClearsWorktreeLinksOnly(t *testing.T) {
 }
 
 func TestConcurrentHooksLinkEveryWorktree(t *testing.T) {
+	// Not parallel: the hooks wait for the repo lock with a deadline, which a busy machine misses.
 	f := testkit.New(t)
 	mustOK(t, acp(t, f, "", "sync", "--all", "--offline"))
 	var trees []string
@@ -328,6 +329,7 @@ func TestConcurrentHooksLinkEveryWorktree(t *testing.T) {
 }
 
 func TestHookOnAnotherRepoIsNotBlocked(t *testing.T) {
+	// Not parallel: it times the hook, and a busy machine would make that slow, not blocked.
 	f := testkit.New(t)
 	_, otherWT := addProject(t, f, "other")
 	root := &core.Root{Dir: f.CP}
@@ -344,7 +346,7 @@ func TestHookOnAnotherRepoIsNotBlocked(t *testing.T) {
 }
 
 func TestHookSkipsABusyRepoAndSaysSo(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	root := &core.Root{Dir: f.CP}
 	lock, err := core.AcquireWithin(root.RepoLock(f.Repo), time.Second)
 	if err != nil {

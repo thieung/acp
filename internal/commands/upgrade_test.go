@@ -16,7 +16,7 @@ func pinOf(t *testing.T, f *testkit.Fixture, channel, kit string) any {
 }
 
 func TestUpgradePinsLatestWithoutTheBinaryStep(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	mustOK(t, acp(t, f, "", "upgrade", "--skip-binary", "--no-sync"))
 	if v := pinOf(t, f, "beta", "engineer"); v != "9.9.9-beta.1" {
 		t.Fatalf("pin %v", v)
@@ -27,7 +27,7 @@ func TestUpgradePinsLatestWithoutTheBinaryStep(t *testing.T) {
 }
 
 func TestUpgradeDryRunWritesNothingAndReportsTheResolvedVersion(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	code, data := acpJSON(t, f, "upgrade", "--dry-run")
 	if code != 0 {
 		t.Fatalf("exit %d: %v", code, data)
@@ -42,7 +42,7 @@ func TestUpgradeDryRunWritesNothingAndReportsTheResolvedVersion(t *testing.T) {
 }
 
 func TestUpgradeVersionPinsExactlyThatVersionAndSyncs(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	mustOK(t, acp(t, f, "", "upgrade", "--skip-binary", "--version", "3.0.0-beta.40"))
 	if v := pinOf(t, f, "beta", "engineer"); v != "3.0.0-beta.40" {
 		t.Fatalf("pin %v, want the requested version even though the changelog has a newer one", v)
@@ -56,10 +56,10 @@ func TestUpgradeVersionPinsExactlyThatVersionAndSyncs(t *testing.T) {
 }
 
 func TestUpgradeStopsWhenSelfUpdateFails(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	ak := filepath.Join(f.Base, "bin/ak-selfupdate-fails")
 	f.Executable(ak, "#!/bin/sh\nif [ \"$1\" = self-update ]; then echo 'update server down' >&2; exit 3; fi\nexec "+f.AK+" \"$@\"\n")
-	t.Setenv("ACP_AK", ak)
+	f.Setenv("ACP_AK", ak)
 	r := acp(t, f, "", "upgrade", "--no-sync")
 	if r.code != 1 || !strings.Contains(r.stdout, "update server down") {
 		t.Fatalf("exit %d\n%s%s", r.code, r.stdout, r.stderr)
@@ -70,7 +70,7 @@ func TestUpgradeStopsWhenSelfUpdateFails(t *testing.T) {
 }
 
 func TestUpgradeDropsKitsTheChannelNoLongerUses(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	f.Write(filepath.Join(f.CP, "agentkit-releases.lock.json"),
 		`{"schemaVersion": 2, "channels": {"beta": {"engineer": "1", "retired": "2"}, "stable": {"engineer": "3"}}}`)
 	mustOK(t, acp(t, f, "", "upgrade", "--skip-binary", "--no-sync"))

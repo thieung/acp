@@ -8,6 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
 	"testing"
 )
 
@@ -203,9 +206,74 @@ awk -v t="[mcp_servers.$name]" -v sub_="[mcp_servers.$name." '
 type Fixture struct {
 	T                                           *testing.T
 	Base, CP, Repo, WT, Home, AK, Claude, Codex string
+
+	env      map[string]string // the variables the fixture sets, for the commands it runs
+	parallel bool              // env stays off the process (NewParallel)
 }
 
+// New sets the fixture's variables on the process with t.Setenv, so code the test runs in-process
+// (internal/core) sees them. Such a test cannot be parallel.
 func New(t *testing.T) *Fixture {
+	t.Helper()
+	return newFixture(t, false)
+}
+
+// NewParallel marks the test parallel and keeps the fixture's variables off the process: only the
+// commands it runs get them, through Environ (Git does). Use it when the test runs acp and git as
+// child processes and reads no HOME, ACP_ROOT or the like in-process; set more variables with
+// f.Setenv, never t.Setenv.
+func NewParallel(t *testing.T) *Fixture {
+	t.Helper()
+	markedMu.Lock()
+	first := !marked[t]
+	marked[t] = true
+	markedMu.Unlock()
+	if first { // a second fixture in the same test must not call t.Parallel again
+		t.Parallel()
+		t.Cleanup(func() { markedMu.Lock(); delete(marked, t); markedMu.Unlock() })
+	}
+	return newFixture(t, true)
+}
+
+var (
+	markedMu sync.Mutex
+	marked   = map[*testing.T]bool{}
+)
+
+// Setenv sets a variable for the commands the fixture runs (and, for New, on the process).
+func (f *Fixture) Setenv(key, value string) {
+	f.T.Helper()
+	if !f.parallel {
+		f.T.Setenv(key, value)
+	}
+	f.env[key] = value
+}
+
+// Environ is the process environment with the fixture's variables applied, for a child process.
+// For New the process already carries them, along with anything the test set with t.Setenv.
+func (f *Fixture) Environ() []string {
+	if !f.parallel {
+		return os.Environ()
+	}
+	out := []string{}
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if _, set := f.env[k]; !set {
+			out = append(out, kv)
+		}
+	}
+	keys := make([]string, 0, len(f.env))
+	for k := range f.env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		out = append(out, k+"="+f.env[k])
+	}
+	return out
+}
+
+func newFixture(t *testing.T, parallel bool) *Fixture {
 	t.Helper()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -213,7 +281,8 @@ func New(t *testing.T) *Fixture {
 	}
 	f := &Fixture{T: t, Base: base, CP: filepath.Join(base, "cp"), Repo: filepath.Join(base, "repo"),
 		WT: filepath.Join(base, "wt"), Home: filepath.Join(base, "home"), AK: filepath.Join(base, "bin/ak"),
-		Claude: filepath.Join(base, "bin/claude"), Codex: filepath.Join(base, "bin/codex")}
+		Claude: filepath.Join(base, "bin/claude"), Codex: filepath.Join(base, "bin/codex"),
+		env: map[string]string{}, parallel: parallel}
 	ignore := filepath.Join(base, "global-ignore")
 	f.Write(ignore, "plans/\n")
 	f.Write(filepath.Join(base, "gitconfig"), "[user]\n\tname = t\n\temail = t@t\n[init]\n\tdefaultBranch = main\n"+
@@ -225,11 +294,11 @@ func New(t *testing.T) *Fixture {
 		"GIT_CONFIG_NOSYSTEM": "1", "XDG_CONFIG_HOME": filepath.Join(base, "xdg"), "ACP_ROOT": f.CP, "ACP_AK": f.AK,
 		"ACP_CLAUDE": f.Claude, "ACP_CODEX": f.Codex,
 		"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": "", "PI_CODING_AGENT_DIR": "", "OMP_HOME": "", "ACP_BIN": ""} {
-		t.Setenv(k, v)
+		f.Setenv(k, v)
 	}
 	// acp's plain-language text follows these (core.Lang); tests read English unless they set one.
 	for _, k := range []string{"ACP_LANG", "LC_ALL", "LC_MESSAGES", "LANG"} {
-		t.Setenv(k, "")
+		f.Setenv(k, "")
 	}
 	f.mkdir(filepath.Join(f.Home, ".claude"))
 	f.mkdir(filepath.Join(f.Home, ".codex"))
@@ -323,7 +392,9 @@ func (f *Fixture) Native() {
 
 func (f *Fixture) Git(dir string, args ...string) string {
 	f.T.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = f.Environ()
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		f.T.Fatalf("git %v: %v\n%s", args, err, out)
 	}

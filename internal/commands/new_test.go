@@ -29,7 +29,7 @@ func targetsOf(t *testing.T, f *testkit.Fixture, id string) []any {
 }
 
 func TestNewCreatesAFolderWithAgentKitForClaude(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	foo := filepath.Join(f.Home, "foo")
 	r := mustOK(t, acp(t, f, "", "new", foo))
 	if !f.IsDir(filepath.Join(foo, ".git")) || f.Exists(filepath.Join(foo, ".agents")) {
@@ -53,7 +53,7 @@ func TestNewCreatesAFolderWithAgentKitForClaude(t *testing.T) {
 }
 
 func TestNewLinksDefaultAndFlagSkills(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	f.Write(filepath.Join(f.CP, "skills/extra/SKILL.md"), "---\nname: extra\n---\n")
 	f.Write(filepath.Join(f.CP, "project-defaults.json"), `{"schemaVersion": 1, "skills": ["herdr"]}`)
 	foo := filepath.Join(f.Home, "foo")
@@ -79,7 +79,7 @@ func TestNewLinksDefaultAndFlagSkills(t *testing.T) {
 }
 
 func TestNewSettingsPrecedence(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	f.Write(filepath.Join(f.CP, "project-defaults.json"),
 		`{"schemaVersion": 1, "agentkit": {"kit": "engineer", "channel": "beta"}, "runtimes": ["codex"], "skills": ["herdr"]}`)
 	f.Write(filepath.Join(f.CP, "agentkit-releases.lock.json"),
@@ -112,7 +112,7 @@ func TestNewSettingsPrecedence(t *testing.T) {
 }
 
 func TestNewTakesAgentKitSkillsFromDefaults(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	f.Write(filepath.Join(f.CP, "project-defaults.json"),
 		`{"schemaVersion": 1, "agentkit": {"kit": "engineer", "skills": "minimal,pr"}}`)
 	foo := filepath.Join(f.Home, "foo")
@@ -139,7 +139,7 @@ func TestNewTakesAgentKitSkillsFromDefaults(t *testing.T) {
 }
 
 func TestNewGitInitsAnExistingFolderAndKeepsUserFilesVisible(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	foo := filepath.Join(f.Home, "foo")
 	f.Write(filepath.Join(foo, "notes.txt"), "mine")
 	f.Write(filepath.Join(foo, ".claude/rules/team.md"), "mine")
@@ -153,7 +153,7 @@ func TestNewGitInitsAnExistingFolderAndKeepsUserFilesVisible(t *testing.T) {
 }
 
 func TestNewOnAnExistingRepoActsLikeAdd(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	app := filepath.Join(f.Home, "app")
 	f.Write(filepath.Join(app, "README.md"), "app")
 	f.Git(app, "init", "-q")
@@ -173,7 +173,7 @@ func TestNewOnAnExistingRepoActsLikeAdd(t *testing.T) {
 }
 
 func TestNewResumesAfterAnAgentKitFailure(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	foo := filepath.Join(f.Home, "foo")
 	f.Write(filepath.Join(foo, ".agentkit/BROKEN"), "")
 	r := acp(t, f, "", "new", foo)
@@ -198,13 +198,13 @@ func TestNewResumesAfterAnAgentKitFailure(t *testing.T) {
 }
 
 func TestNewRefusesAndWritesNothing(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	// A control plane inside HOME, like ~/agent-control-plane.
 	cp := filepath.Join(f.Home, "agent-control-plane")
 	if err := os.CopyFS(cp, os.DirFS(f.CP)); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("ACP_ROOT", cp)
+	f.Setenv("ACP_ROOT", cp)
 	app := filepath.Join(f.Home, "app")
 	os.MkdirAll(filepath.Join(app, "sub"), 0o755)
 	f.Git(app, "init", "-q")
@@ -252,7 +252,7 @@ func TestNewRefusesAndWritesNothing(t *testing.T) {
 }
 
 func TestNewPreflightsThePinAndAk(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	foo := filepath.Join(f.Home, "foo")
 	f.Write(filepath.Join(f.CP, "agentkit-releases.lock.json"), `{"schemaVersion": 2, "channels": {}}`)
 	for _, extra := range [][]string{nil, {"--dry-run"}} {
@@ -264,7 +264,7 @@ func TestNewPreflightsThePinAndAk(t *testing.T) {
 	f.Write(filepath.Join(f.CP, "agentkit-releases.lock.json"),
 		`{"schemaVersion": 2, "channels": {"beta": {"engineer": "3.0.0-beta.36"}}}`)
 	before := testkit.Fingerprint(f.Base)
-	t.Setenv("ACP_AK", filepath.Join(f.Base, "missing-ak"))
+	f.Setenv("ACP_AK", filepath.Join(f.Base, "missing-ak"))
 	if r := acp(t, f, "", "new", foo); r.code != 1 || !strings.Contains(r.stderr, "ak is not installed") {
 		t.Fatalf("no ak: %d %q", r.code, r.stderr)
 	}
@@ -275,7 +275,7 @@ func TestNewPreflightsThePinAndAk(t *testing.T) {
 }
 
 func TestNewDryRunWritesNothing(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	foo := filepath.Join(f.Home, "foo")
 	f.Write(filepath.Join(f.CP, "project-defaults.json"), `{"schemaVersion": 1, "skills": ["herdr"]}`)
 	before := testkit.Fingerprint(f.Base)
@@ -307,7 +307,7 @@ func TestNewDryRunWritesNothing(t *testing.T) {
 }
 
 func TestNewWarnsWhenHooksAreMissing(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	r := mustOK(t, acp(t, f, "", "new", filepath.Join(f.Home, "a")))
 	if !strings.Contains(r.stdout, "acp hooks install") {
 		t.Fatalf("no hooks warning:\n%s", r.stdout)
@@ -334,7 +334,7 @@ func TestNewWarnsWhenHooksAreMissing(t *testing.T) {
 }
 
 func TestRemoveDropsTheNewExcludeBlock(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	foo := filepath.Join(f.Home, "foo")
 	mustOK(t, acp(t, f, "", "new", foo))
 	if !strings.Contains(f.Read(filepath.Join(foo, ".git/info/exclude")), "acp new") {
@@ -347,7 +347,7 @@ func TestRemoveDropsTheNewExcludeBlock(t *testing.T) {
 }
 
 func TestNewOnAFinishedProjectPointsToSync(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	foo := filepath.Join(f.Home, "foo")
 	mustOK(t, acp(t, f, "", "new", foo))
 	if rec := readMap(t, filepath.Join(foo, ".git/acp-new.json")); rec["done"] != true {
@@ -360,7 +360,7 @@ func TestNewOnAFinishedProjectPointsToSync(t *testing.T) {
 }
 
 func TestNewResumeKeepsTheSettingsAndIDItStartedWith(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	foo := filepath.Join(f.Home, "foo")
 	f.Write(filepath.Join(foo, ".agentkit/BROKEN"), "")
 	if r := acp(t, f, "", "new", foo, "--id", "app", "--runtimes", "codex"); r.code != 1 {
@@ -399,7 +399,7 @@ func TestNewResumeKeepsTheSettingsAndIDItStartedWith(t *testing.T) {
 }
 
 func TestNewForCodexLinksAndHides(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	foo := filepath.Join(f.Home, "foo")
 	mustOK(t, acp(t, f, "", "new", foo, "--runtimes", "codex", "--skills", "herdr"))
 	if calls := f.Read(filepath.Join(foo, ".ak-calls")); calls != "kit init engineer\n" {
@@ -418,7 +418,7 @@ func TestNewForCodexLinksAndHides(t *testing.T) {
 }
 
 func TestNewKitFlagOverridesTheFile(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	f.Write(filepath.Join(f.CP, "project-defaults.json"), `{"schemaVersion": 1, "agentkit": {"kit": "engineer"}}`)
 	foo := filepath.Join(f.Home, "foo")
 	r := acp(t, f, "", "new", foo, "--kit", "marketing")
@@ -432,7 +432,7 @@ func TestNewKitFlagOverridesTheFile(t *testing.T) {
 }
 
 func TestNewNoSyncLeavesTheRunToFinish(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	foo := filepath.Join(f.Home, "foo")
 	dry := mustOK(t, acp(t, f, "", "new", foo, "--no-sync", "--dry-run"))
 	if !strings.Contains(dry.stdout, "wait for `acp new "+foo+"`") || strings.Contains(dry.stdout, "+ hide") {
@@ -460,7 +460,7 @@ func TestNewNoSyncLeavesTheRunToFinish(t *testing.T) {
 
 // A run that stopped after git init but before the project was added still hides what it creates.
 func TestNewFinishesARepoItGitInitedButDidNotAdd(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	foo := filepath.Join(f.Home, "foo")
 	f.Write(filepath.Join(foo, "notes.txt"), "mine")
 	f.Git(foo, "init", "-q")
@@ -472,7 +472,7 @@ func TestNewFinishesARepoItGitInitedButDidNotAdd(t *testing.T) {
 }
 
 func TestRemoveDropsTheBlockWhenTheRecordIsUnreadable(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	foo := filepath.Join(f.Home, "foo")
 	mustOK(t, acp(t, f, "", "new", foo))
 	exclude := filepath.Join(foo, ".git/info/exclude")

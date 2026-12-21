@@ -57,7 +57,7 @@ func botSkill(t *testing.T, f *testkit.Fixture, dest, src string) {
 }
 
 func TestBotsAddPreviewsThenInstallsSkillsOnlyAndLinksEachRuntime(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, verifier, group := botHomes(t, f)
 	owned := testkit.Fingerprint(filepath.Join(scout, "bot.json"), filepath.Join(scout, "AGENTS.md"),
 		filepath.Join(verifier, "bot.json"), filepath.Join(verifier, "CLAUDE.md"))
@@ -106,7 +106,7 @@ func TestBotsAddPreviewsThenInstallsSkillsOnlyAndLinksEachRuntime(t *testing.T) 
 }
 
 func TestBotsSyncAddsRefreshesAndRemovesOnlyItsOwnSkills(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, verifier, _ := botHomes(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
 	src := filepath.Join(botSource(f), ".claude/skills")
@@ -209,7 +209,7 @@ func TestBotsSyncAddsRefreshesAndRemovesOnlyItsOwnSkills(t *testing.T) {
 }
 
 func TestBotsStatusDoctorAndScanReportDriftUntilSyncAll(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, verifier, _ := botHomes(t, f)
 	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"]}`)
 
@@ -274,7 +274,7 @@ func TestBotsStatusDoctorAndScanReportDriftUntilSyncAll(t *testing.T) {
 }
 
 func TestBotsRemoveSkipsADiscoveredHomeAndTakesItsLinksOut(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, verifier, _ := botHomes(t, f)
 	f.Write(filepath.Join(scout, "skills/notes/SKILL.md"), "the bot's own skill")
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
@@ -300,7 +300,7 @@ func TestBotsRemoveSkipsADiscoveredHomeAndTakesItsLinksOut(t *testing.T) {
 }
 
 func TestBotsRefuseWhatIsNotABotHomeAndSymlinkedSkillFolders(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, _, group := botHomes(t, f)
 	if r := acp(t, f, "", "bots", "add", group, "--apply"); r.code == 0 || !strings.Contains(r.stderr, "no bot.json") {
 		t.Fatalf("add without bot.json: %d %s", r.code, r.stderr)
@@ -318,7 +318,7 @@ func TestBotsRefuseWhatIsNotABotHomeAndSymlinkedSkillFolders(t *testing.T) {
 }
 
 func TestUpgradePinsAndRefreshesTheBotSource(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, _, _ := botHomes(t, f)
 	// No project uses the kit: the bot source alone keeps it in the pin.
 	os.Remove(filepath.Join(f.CP, "projects/demo.json"))
@@ -364,7 +364,7 @@ func botHomeJSON(t *testing.T, data map[string]any, name string) map[string]any 
 }
 
 func TestBotsAntigravityHomeGetsCodexSkillsInItsAgentsFolder(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	botHomes(t, f)
 	home, orcaSkill := antigravityHome(t, f)
 	folder := filepath.Join(home, ".agents/skills")
@@ -409,7 +409,7 @@ func TestBotsAntigravityHomeGetsCodexSkillsInItsAgentsFolder(t *testing.T) {
 }
 
 func TestBotsAntigravityDriftIsReportedAndSynced(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	home, orcaSkill := antigravityHome(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
 	folder := filepath.Join(home, ".agents/skills")
@@ -489,7 +489,7 @@ func TestBotsAntigravityDriftIsReportedAndSynced(t *testing.T) {
 }
 
 func TestBotsRemoveTakesAcpSkillsOutOfAnAntigravityHome(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	home, orcaSkill := antigravityHome(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
 	acpSkill := filepath.Join(home, ".agents/skills/ak-cook")
@@ -509,7 +509,7 @@ func TestBotsRemoveTakesAcpSkillsOutOfAnAntigravityHome(t *testing.T) {
 }
 
 func TestBotsLeaveUnknownAgentsAndSymlinkedAgentsFoldersAlone(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	home, _ := antigravityHome(t, f)
 	other := filepath.Join(f.Home, ".orca/bots/oddbot")
 	f.Write(filepath.Join(other, "bot.json"), `{"name": "oddbot", "agent": "gemini"}`)
@@ -562,7 +562,7 @@ func sameTree(t *testing.T, before map[string]string, dirs ...string) {
 // or a wanted name whose link leaves the source through a linked folder inside it, is the user's.
 // Neither sync nor remove touches them.
 func TestBotsKeepLinksIntoTheBotSourceThatAcpDidNotMake(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	home, orcaSkill := antigravityHome(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
 	folder := filepath.Join(home, ".agents/skills")
@@ -597,7 +597,7 @@ func TestBotsKeepLinksIntoTheBotSourceThatAcpDidNotMake(t *testing.T) {
 // --dry-run belongs to bots sync; with --apply on add or remove it is a contradiction, refused
 // before anything is written.
 func TestBotsAddAndRemoveRefuseApplyWithDryRun(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, verifier, _ := botHomes(t, f)
 	home, _ := antigravityHome(t, f)
 	bots := filepath.Join(f.Home, ".orca/bots")
@@ -627,7 +627,7 @@ func TestBotsAddAndRemoveRefuseApplyWithDryRun(t *testing.T) {
 // home), or whose source refresh failed in this run, keeps the skills it has: acp reports the
 // source and removes nothing until a usable source exists.
 func TestBotsKeepHomeSkillsWhileTheirSourceIsUnusable(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	home, _ := antigravityHome(t, f)
 	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"]}`)
 	claudeCopy := filepath.Join(botSource(f), ".claude/skills/ak-cook")
@@ -648,7 +648,7 @@ func TestBotsKeepHomeSkillsWhileTheirSourceIsUnusable(t *testing.T) {
 
 	// The refresh fails before the homes are reconciled: claude, codex and antigravity homes alike
 	// keep the skills acp made.
-	g := testkit.New(t)
+	g := testkit.NewParallel(t)
 	scout, verifier, _ := botHomes(t, g)
 	home, _ = antigravityHome(t, g)
 	mustOK(t, acp(t, g, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
@@ -673,7 +673,7 @@ func TestBotsKeepHomeSkillsWhileTheirSourceIsUnusable(t *testing.T) {
 
 // acp never writes through a symlinked .agents/skills, even inside a real .agents folder.
 func TestBotsRefuseASymlinkedAgentsSkillsFolderInARealAgentsFolder(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	home, _ := antigravityHome(t, f)
 	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"]}`)
 	shared := filepath.Join(f.Base, "shared-skills")
@@ -699,7 +699,7 @@ func TestBotsRefuseASymlinkedAgentsSkillsFolderInARealAgentsFolder(t *testing.T)
 // A link into the bot source is never acp's, whatever its name. Excluded, it stays, is not stale and
 // gets a note naming it; wanted, it is blocked with the way out. Neither sync nor remove touches it.
 func TestBotsKeepALinkIntoTheBotSourceWhetherItsNameIsExcludedOrWanted(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, _, _ := botHomes(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
 	src := filepath.Join(botSource(f), ".claude/skills")
@@ -763,7 +763,7 @@ func TestBotsKeepALinkIntoTheBotSourceWhetherItsNameIsExcludedOrWanted(t *testin
 // A source that cannot be refreshed because the lock has no pin for it leaves claude, codex and
 // antigravity homes as they are, even when the selection changed.
 func TestBotsSyncWithoutAPinLeavesEveryHomeAlone(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, verifier, _ := botHomes(t, f)
 	home, _ := antigravityHome(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
@@ -785,7 +785,7 @@ func TestBotsSyncWithoutAPinLeavesEveryHomeAlone(t *testing.T) {
 // Its own links into another source are refreshed; a user's link through an alias under the
 // bot-skills folder is reported and kept by sync and remove.
 func TestBotsOwnOnlyTheExactLinksInsideTheirSkillFolders(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	_, verifier, _ := botHomes(t, f)
 	home, _ := antigravityHome(t, f)
 	src := filepath.Join(botSource(f), ".agents/skills/ak-cook")
@@ -831,7 +831,7 @@ func TestBotsOwnOnlyTheExactLinksInsideTheirSkillFolders(t *testing.T) {
 
 // A home whose source did not refresh in this run is not ok: its row has the problem.
 func TestBotsHomeRowIsNotOkWhenItsSourceDidNotRefresh(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	botHomes(t, f)
 	antigravityHome(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
@@ -854,7 +854,7 @@ func TestBotsHomeRowIsNotOkWhenItsSourceDidNotRefresh(t *testing.T) {
 // SKILL.md is acp's only while it is a regular file whose hash is the marker's. A SKILL.md replaced
 // by a link to <marker source>/SKILL.md, once the source changed, is kept by sync and remove.
 func TestBotsKeepASkillMDLinkedIntoTheSource(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, _, _ := botHomes(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
 	src := filepath.Join(botSource(f), ".claude/skills/ak-cook")
@@ -879,7 +879,7 @@ func TestBotsKeepASkillMDLinkedIntoTheSource(t *testing.T) {
 // A marker without a SKILL.md digest is not acp's, so a folder with it (here with a SKILL.md that is
 // a folder) is kept by sync and remove.
 func TestBotsKeepAFolderWhoseMarkerHasNoDigest(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	_, verifier, _ := botHomes(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
 	vcook := filepath.Join(verifier, "skills/ak-cook")
@@ -905,7 +905,7 @@ func TestBotsKeepAFolderWhoseMarkerHasNoDigest(t *testing.T) {
 // reaches the same path through a linked folder and .. is the user's and stays, while a dangling
 // link with acp's exact target is still acp's and is cleaned up.
 func TestBotsOwnANestedLinkByItsExactTarget(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	_, verifier, _ := botHomes(t, f)
 	home, _ := antigravityHome(t, f)
 	src := filepath.Join(botSource(f), ".agents/skills/ak-cook")
@@ -950,7 +950,7 @@ func TestBotsOwnANestedLinkByItsExactTarget(t *testing.T) {
 // With no source for the home's runtime, an excluded link into the bot source is still noted as
 // kept, as it is when the source exists.
 func TestBotsNoteAKeptLinkWhileTheSourceIsMissing(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	home, _ := antigravityHome(t, f)
 	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"],
   "agentkit": {"kit": "engineer", "channel": "beta", "skills": "all", "exclude": ["ak-cook"]}}`)
@@ -971,12 +971,12 @@ func TestBotsNoteAKeptLinkWhileTheSourceIsMissing(t *testing.T) {
 // ACP_ROOT given through an alias (as /tmp is for /private/tmp), an excluded link written through
 // that alias, even a dangling one, is still listed as kept. The note is informational only.
 func TestBotsNoteAKeptLinkThroughAnAliasedRoot(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, _, _ := botHomes(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
 	alias := filepath.Join(f.Base, "cp-alias")
 	f.Symlink(f.CP, alias)
-	t.Setenv("ACP_ROOT", alias)
+	f.Setenv("ACP_ROOT", alias)
 	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"],
   "agentkit": {"kit": "engineer", "channel": "beta", "skills": "all", "exclude": ["ak-cook"]}}`)
 	mustOK(t, acp(t, f, "", "bots", "sync", "--offline")) // takes acp's ak-cook out of both homes
@@ -1000,7 +1000,7 @@ func TestBotsNoteAKeptLinkThroughAnAliasedRoot(t *testing.T) {
 // target that goes through a link and then ".." ends where that link points, not where the path
 // reads. A link that only reads as inside the bot source is not listed (and still not touched).
 func TestBotsDoNotNoteALinkThatOnlyReadsAsInsideTheBotSource(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, _, _ := botHomes(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
 	csrc := filepath.Join(botSource(f), ".claude/skills")
@@ -1032,7 +1032,7 @@ func TestBotsDoNotNoteALinkThatOnlyReadsAsInsideTheBotSource(t *testing.T) {
 // Re-running remove for a home already out of the registration (by name or by its --discover
 // folder) finishes its cleanup once the cause is gone.
 func TestBotsRemoveWritesTheConfigFirstAndCleansEveryHomeItCan(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, verifier, _ := botHomes(t, f)
 	home, _ := antigravityHome(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
@@ -1083,7 +1083,7 @@ func TestBotsRemoveWritesTheConfigFirstAndCleansEveryHomeItCan(t *testing.T) {
 // A home named through an alias of a registered home is still registered: remove neither cleans it
 // nor counts it as dropped.
 func TestBotsRemoveLeavesARegisteredHomeNamedThroughAnAliasAlone(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, _, _ := botHomes(t, f)
 	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "homes": ["`+scout+`"]}`)
 	mustOK(t, acp(t, f, "", "bots", "sync"))
@@ -1102,7 +1102,7 @@ func TestBotsRemoveLeavesARegisteredHomeNamedThroughAnAliasAlone(t *testing.T) {
 // removes them: they do not change ok, healthy or the exit code. Orca's links, the user's folders
 // and symlinks there stay too.
 func TestBotsSyncReportsAcpSkillsLeftByThePreviousAgent(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	botHomes(t, f)
 	home, orcaSkill := antigravityHome(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
@@ -1166,7 +1166,7 @@ func TestBotsSyncReportsAcpSkillsLeftByThePreviousAgent(t *testing.T) {
 // Orca makes for a bot that was a claude bot), the previous runtime's copy is what the bot still
 // reads. acp reports both and removes neither.
 func TestBotsKeepThePreviousAgentsSkillWhileTheNewOneIsBlocked(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, _, _ := botHomes(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
 	old := filepath.Join(scout, "skills/ak-cook")
@@ -1193,7 +1193,7 @@ func TestBotsKeepThePreviousAgentsSkillWhileTheNewOneIsBlocked(t *testing.T) {
 // With an --offline source not at the pin, or no usable source for the new runtime, the skills the
 // previous runtime left stay: acp only reports them.
 func TestBotsKeepThePreviousAgentsSkillsWhileTheSourceIsUnusable(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, _, _ := botHomes(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
 	cook := filepath.Join(scout, "skills/ak-cook")
@@ -1218,7 +1218,7 @@ func TestBotsKeepThePreviousAgentsSkillsWhileTheSourceIsUnusable(t *testing.T) {
 // bots remove --apply takes an emptied .agents/skills out of an antigravity home and then .agents,
 // each only when nothing else is in it.
 func TestBotsRemoveTakesAnEmptiedAgentsFolderOutOfAnAntigravityHome(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	home, orcaSkill := antigravityHome(t, f)
 	os.Remove(orcaSkill)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
@@ -1260,7 +1260,7 @@ func scanFindings(t *testing.T, f *testkit.Fixture) map[string]map[string]map[st
 // source it needs, its drift in .agents/skills, a wanted name held by a link and a symlinked
 // .agents.
 func TestBotsDoctorAndScanReportAnAntigravityHome(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	home, orcaSkill := antigravityHome(t, f)
 	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"]}`)
 	folder := filepath.Join(home, ".agents/skills")
@@ -1321,7 +1321,7 @@ func TestBotsDoctorAndScanReportAnAntigravityHome(t *testing.T) {
 // bots sync prints one info line per kept link in its text output, without changing the exit code
 // or health.
 func TestBotsSyncPrintsAKeptLink(t *testing.T) {
-	f := testkit.New(t)
+	f := testkit.NewParallel(t)
 	scout, _, _ := botHomes(t, f)
 	home, _ := antigravityHome(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
@@ -1352,7 +1352,7 @@ func TestBotsSyncPrintsAKeptLink(t *testing.T) {
 // ak-plan, and syncs so both homes hold acp's copy of each. It returns the homes and the source.
 func selectedSkillFixture(t *testing.T) (f *testkit.Fixture, scout, verifier, src string) {
 	t.Helper()
-	f = testkit.New(t)
+	f = testkit.NewParallel(t)
 	scout, verifier, _ = botHomes(t, f)
 	mustOK(t, acp(t, f, "", "bots", "add", "--discover", "~/.orca/bots", "--apply"))
 	f.Write(filepath.Join(f.CP, "bot-homes.json"), `{"schemaVersion": 1, "discover": ["~/.orca/bots"],
