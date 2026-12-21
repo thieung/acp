@@ -348,12 +348,12 @@ func (e *Engine) runAk(ctx context.Context, bin string, args []string, main, tar
 		}
 	}
 	for link := range saved {
-		os.Remove(link)
+		_ = os.Remove(link) // a link still there makes ak fail, and the put-back below reports it
 	}
 	if hooksLink != "" {
 		// AgentKit 2.x linked .codex/hooks.json into its old lifecycle root; ak 3 needs a real file.
 		content, err := os.ReadFile(hooks)
-		os.Remove(hooks)
+		_ = os.Remove(hooks) // hooksMade below stays false when the file cannot be rewritten
 		if err == nil {
 			hooksMade = os.WriteFile(hooks, content, 0o644) == nil
 		}
@@ -371,16 +371,18 @@ func (e *Engine) runAk(ctx context.Context, bin string, args []string, main, tar
 			log.Issue("cannot put back %s -> %s: ak left something there", link, saved[link])
 			continue
 		}
-		os.Symlink(saved[link], link)
+		if err := os.Symlink(saved[link], link); err != nil {
+			log.Issue("cannot put back %s -> %s: %v", link, saved[link], err)
+		}
 	}
 	if hooksLink != "" {
 		if hooksMade && !lstatIsLink(hooks) {
-			os.Remove(hooks)
+			_ = os.Remove(hooks) // Exists below reports a file that is still there
 		}
 		if Exists(hooks) {
 			log.Issue("cannot put back %s -> %s: ak left something there", hooks, hooksLink)
-		} else {
-			os.Symlink(hooksLink, hooks)
+		} else if err := os.Symlink(hooksLink, hooks); err != nil {
+			log.Issue("cannot put back %s -> %s: %v", hooks, hooksLink, err)
 		}
 	}
 	reportAkFailure(log, args, "for "+target, res)
@@ -466,7 +468,7 @@ func (e *Engine) SyncProject(ctx context.Context, p *Project, o SyncOpts) []*Log
 	logs := []*Log{head}
 	for _, wt := range Worktrees(main) {
 		log := NewLog("  worktree " + wt)
-		e.SyncCheckout(p, main, wt, log, LinkOpts{Dry: o.Dry, Adopt: o.Adopt})
+		_ = e.SyncCheckout(p, main, wt, log, LinkOpts{Dry: o.Dry, Adopt: o.Adopt}) // a stop is an issue in log
 		logs = append(logs, log)
 	}
 	return logs

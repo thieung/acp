@@ -219,7 +219,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 		w.Write(raw)
 		return
 	}
-	json.NewEncoder(w).Encode(v)
+	_ = json.NewEncoder(w).Encode(v) // the status is sent; a client that left cannot be told
 }
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {
@@ -319,7 +319,10 @@ func (s *Server) hooks(w http.ResponseWriter, r *http.Request) {
 	}
 	inv := scan.Inventory()
 	var acp any
-	json.Unmarshal(env, &acp)
+	if err := json.Unmarshal(env, &acp); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
 	inv.Set("acp", acp)
 	b, _ := core.MarshalJSON(inv)
 	writeJSON(w, http.StatusOK, json.RawMessage(b))
