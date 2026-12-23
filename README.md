@@ -338,6 +338,19 @@ The codes are `plugin_not_installed`, `plugin_not_enabled`, `plugin_version_drif
 `plugin_user_scope_enabled` and `plugin_runtime_unsupported`. Each carries the `claude plugin
 install|enable|update|disable` command a person runs; scan never runs `claude` itself.
 
+For example, `acp scan` reports `plugin_not_enabled` when a plugin the project declares is installed for its main checkout but not enabled there. To understand the finding before acting on it:
+
+```bash
+acp scan
+acp explain plugin_not_enabled
+```
+
+`acp explain` prints what happened, why it matters, what happens if you ignore it and what to do.
+Installing and enabling are separate project-scope steps: `claude plugin install --scope project`
+records the plugin for this checkout in `installed_plugins.json`, while `claude plugin enable --scope project`
+adds it to `enabledPlugins` in the checkout's `.claude/settings.json`, which is what lets Claude Code
+load it. Both acp commands only inspect and explain the finding; neither enables the plugin.
+
 `acp web` listens on loopback only. The URL carries a one-time code, which the server exchanges for a bearer token, and it refuses unknown Host and Origin headers. A change goes through these steps:
 1. The server runs the preview and keeps a digest of its result.
 2. You apply only while that digest still matches.
