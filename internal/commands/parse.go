@@ -327,7 +327,8 @@ func printHelp(w io.Writer, cmd *command) {
 	if len(cmd.pos) > 0 {
 		fmt.Fprintln(w, "\npositional arguments:")
 		for _, p := range cmd.pos {
-			fmt.Fprintf(w, "  %-22s %s\n", posName(p), p.help)
+			row := fmt.Sprintf("  %-22s %s", posName(p), p.help)
+			fmt.Fprintln(w, strings.TrimRight(row, " \t"))
 		}
 	}
 	fmt.Fprintln(w, "\noptions:")
