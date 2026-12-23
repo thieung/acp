@@ -264,11 +264,10 @@ func contains(list []string, s string) bool {
 }
 
 func quoteList(items []string) string {
-	q := make([]string, len(items))
-	for i, it := range items {
-		q[i] = "'" + it + "'"
+	if len(items) == 0 {
+		return ""
 	}
-	return strings.Join(q, ", ")
+	return "'" + strings.Join(items, "', '") + "'"
 }
 
 func usageLine(cmd *command) string {
