@@ -97,6 +97,7 @@ acp connect            # preview registering acp mcp with Claude Code and Codex;
 acp bots               # bot homes (Orca bots): AgentKit skills only, see below
 acp describe --json    # every command's contract for agents (acp.describe/2)
 acp describe --names-only   # one command name per line, e.g. for a script's command picker
+acp describe --prefix 'skills ' --names-only   # only the names starting with the text typed so far, e.g. for shell completion
 ```
 
 Every command takes `--json` and prints `{schema_version, kind, data}`, plus `error` when it

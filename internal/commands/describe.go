@@ -116,6 +116,17 @@ func cmdDescribe(e *Env, a *Args) (int, error) {
 			return 0, fail("no command '%s'", name)
 		}
 	}
+	// --prefix narrows the catalog (or the one exact match) to the names that start with it,
+	// in catalog order; an empty prefix keeps everything and an unmatched one lists nothing.
+	if prefix := a.Str("prefix"); prefix != "" {
+		kept := list[:0:0]
+		for _, c := range list {
+			if strings.HasPrefix(c.name, prefix) {
+				kept = append(kept, c)
+			}
+		}
+		list = kept
+	}
 	commands := make([]any, len(list))
 	for i, c := range list {
 		commands[i] = c.object()
