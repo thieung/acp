@@ -96,6 +96,7 @@ acp setup install-clt  # macOS: open Apple's installer for the Command Line Tool
 acp connect            # preview registering acp mcp with Claude Code and Codex; add --apply
 acp bots               # bot homes (Orca bots): AgentKit skills only, see below
 acp describe --json    # every command's contract for agents (acp.describe/2)
+acp describe --names-only   # one command name per line, e.g. for a script's command picker
 ```
 
 Every command takes `--json` and prints `{schema_version, kind, data}`, plus `error` when it

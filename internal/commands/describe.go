@@ -119,6 +119,10 @@ func cmdDescribe(e *Env, a *Args) (int, error) {
 	commands := make([]any, len(list))
 	for i, c := range list {
 		commands[i] = c.object()
+		if a.Bool("names-only") {
+			e.Printf("%s\n", c.name)
+			continue
+		}
 		flags := "read"
 		if c.mutation {
 			flags = "mutation " + c.risk
